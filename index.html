@@ -54,6 +54,14 @@ html,body{overflow-x:hidden;max-width:100%}.row{display:flex;justify-content:spa
 .nb-meta{color:var(--b);font-size:12px;flex-shrink:0}
 .nb-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .nb-dates{font-size:12px;opacity:.85;flex-shrink:0}
+.rep-room-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0 10px}
+.rep-room-bar select{flex:1;min-width:200px}
+.rep-picked{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;background:var(--s);border:1px solid var(--b);font-size:13px;font-weight:600}
+.rep-checklist{border:1px solid var(--l);border-radius:8px;padding:10px;margin:8px 0 12px;background:var(--bg)}
+.rep-check-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.rep-check-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:6px;max-height:240px;overflow-y:auto}
+.rep-check-item{display:flex;align-items:center;gap:8px;padding:7px 9px;margin:0;border:1px solid var(--l);border-radius:6px;background:var(--c);cursor:pointer;font-size:13.5px}
+.rep-check-item input{width:auto;margin:0}
 </style></head><body>
 <header></header><nav></nav><main></main><dialog></dialog><button id="bk" data-a="back" hidden>← Back</button><footer></footer><div id="rep"></div>
 <input type="file" id="rf" accept=".json" hidden>
@@ -341,14 +349,82 @@ if(tab=='Dashboard')return h+(warn?`<p class="card">${warn}</p>`:'')+`<div class
 if(tab=='Sites')return h+btn('Add site','add','sites','p')+D.sites.map(s=>`<div class="card"><h3>${esc(s.name)}</h3>${info('sites',s)}${btn('Add room','addRoom',s.id,'p')}${btn('Edit','edit','sites:'+s.id)}${btn('Delete','del','sites:'+s.id)}${gallery(s.id,'site')}</div>`).join('');
 if(tab=='Materials')return h+btn('Add material','add','mats','p')+`<div class="g">${D.mats.map(m=>`<div class="card"><h3>${esc(m.name)}</h3>${m.cat}, ${esc(sname(m.siteId))}<br>Total ${m.total}, used ${m.used}, remaining ${m.total-m.used} ${m.unit}<br>${btn('Stock movement','move',m.id,'p')}${btn('Edit','edit','mats:'+m.id)}${btn('Delete','del','mats:'+m.id)}${table(['Date','Type','Qty','Note',''],D.moves.filter(x=>x.ref==m.id).map(x=>[x.date,x.type,x.qty,esc(x.note),btn('Edit','editMove',D.moves.indexOf(x))]))}</div>`).join('')}</div>`;
 if(tab=='Workers')return h+btn('Add worker','add','workers','p')+`<div class="g">${D.workers.map(w=>`<div class="card"><h3>${esc(w.name)}</h3>${esc(w.role)}, team ${esc(w.team)}, ${esc(w.phone)}<br>${esc(sname(w.siteId))}<br>${btn('Record day','log',w.id,'p')}${btn('Edit','edit','workers:'+w.id)}${btn('Delete','del','workers:'+w.id)}${table(['Date','Attendance','Work',''],D.logs.filter(l=>l.ref==w.id).map(l=>[l.date,l.att,esc(l.work),btn('Edit','editLog',D.logs.indexOf(l))]))}</div>`).join('')}</div>`;
-if(tab=='Reports')return h+`<form class="card" id="rq"><label>Report<select name="cat">${opts(['Complete Site','Individual Room','Installation','VP Unit','Owner Defects','Daily','Weekly','Monthly','Material Usage','Worker Attendance'])}</select></label><label>Site<select name="site">${opts(siteOpts())}</select></label><label>Room<select name="room">${opts([['','All rooms'],...R.map(r=>[r.id,sname(r.siteId)+', '+r.no])])}</select></label><label>From<input type="date" name="from"></label><label>To<input type="date" name="to" value="${today()}"></label><label>Prepared by<input name="by"></label><label>Remarks<textarea name="rem"></textarea></label><button class="p">Create PDF</button><p><small>Choose “Save as PDF” in the print window, then share the saved file by WhatsApp or email. Daily, weekly and monthly reports end on the “To” date. Progress figures show the position today.</small></p></form>`;
+if(tab=='Reports'){
+  const defSite=nv.repSite||D.sites[0]?.id||'';
+  const siteRooms=R.filter(r=>!defSite||r.siteId==defSite).sort((a,b)=>String(a.level||'').localeCompare(String(b.level||''),undefined,{numeric:true})||String(a.no||'').localeCompare(String(b.no||''),undefined,{numeric:true}));
+  const validIds=new Set(siteRooms.map(r=>r.id));
+  const selectedIds=(nv.repRooms||[]).filter(id=>validIds.has(id));
+  const pickedLabel=selectedIds.length
+    ?`✓ Selected ${selectedIds.length} room(s): `+siteRooms.filter(r=>selectedIds.includes(r.id)).map(r=>`L${r.level||'1'}·${r.no}`).join(', ')
+    :'✓ Reporting: All rooms (no room ticked)';
+  return h+`<form class="card" id="rq">
+    <label>Report<select name="cat">${opts(['Complete Site','Individual Room','Installation','VP Unit','Owner Defects','Daily','Weekly','Monthly','Material Usage','Worker Attendance'])}</select></label>
+    <label>Site<select name="site" id="rqSite">${opts(siteOpts(),defSite)}</select></label>
+    <div class="rep-checklist">
+      <div class="rep-check-head">
+        <b>Select rooms to include (tick multiple)</b>
+        <div>
+          <button type="button" id="rqSelectAll">Select All</button>
+          <button type="button" id="rqClearAll">Clear</button>
+          <button type="button" class="p" id="rqSetRooms">✓ Set Selected</button>
+        </div>
+      </div>
+      <div class="rep-check-list" id="rqRoomChecks">
+        ${siteRooms.length?siteRooms.map(r=>`<label class="rep-check-item"><input type="checkbox" class="rqRoomCb" value="${esc(r.id)}" ${selectedIds.includes(r.id)?'checked':''}><span>L${esc(r.level||'1')} · Room ${esc(r.no)}</span></label>`).join(''):'<p style="margin:0"><small>No rooms in this site.</small></p>'}
+      </div>
+    </div>
+    <div class="rep-room-bar">
+      <span class="rep-picked" id="rqPicked">${esc(pickedLabel)}</span>
+      <label style="display:inline-flex;align-items:center;gap:6px;margin:0;width:auto">
+        <input type="checkbox" id="rqTick" ${selectedIds.length?'checked':''} style="width:auto"> Confirm room report
+      </label>
+    </div>
+    <label>From<input type="date" name="from"></label>
+    <label>To<input type="date" name="to" value="${today()}"></label>
+    <label>Prepared by<input name="by"></label>
+    <label>Remarks<textarea name="rem"></textarea></label>
+    <button class="p">Create PDF</button>
+    <p><small>Choose “Save as PDF” in the print window, then share the saved file by WhatsApp or email. Daily, weekly and monthly reports end on the “To” date. Progress figures show the position today.</small></p>
+  </form>`;
+}
 return h+`<div class="card">${btn('✏️ Edit menu names','editMenu','','p')}</div><div class="card">${btn('Edit company profile','company','','p')}${info('co',{...D.co,logo:D.co.logo?'Added':''})}</div><div class="card">${btn('Export backup','backup','','p')}${btn('Restore backup','restore')}<p>Data is stored on this device only. It does not sync to other devices. Export a backup often.</p></div>`}
 function draw(){if(room&&!D.rooms.some(r=>r.id==room))room=null;$('header').innerHTML=(D.co.logo?`<img src="${D.co.logo}" alt="">`:'')+esc(D.co.name||'Marble Site Manager');$('nav').innerHTML=MENU.map(t=>btn(mn(t),'tab',t,t==tab?'on':'')).join('');$('main').innerHTML=view();const all=avg(D.rooms.map(rpct));
-$('footer').innerHTML=`<b>Total work: ${all}% done, ${100-all}% remaining</b><progress max="100" value="${all}" style="accent-color:#7ee0a1"></progress><div>${[['inst',mn('Installation'),'#8fc0ff'],['vp',mn('Apartment'),'#6fe0d3'],['def',mn('Defects'),'#ffb877']].map(([k,l,c])=>{const x=stat(D.rooms,k);return `<span style="color:${c}">${l} ${x.pct}%<br>${x.done}/${x.total} done</span>`}).join('')}</div>`;if(room&&nv.sec&&nv.sec!='all')document.querySelectorAll('[data-s]').forEach(e=>e.hidden=e.dataset.s!=nv.sec);$('#bk').hidden=!stack.length}
+$('footer').innerHTML=`<b>Total work: ${all}% done, ${100-all}% remaining</b><progress max="100" value="${all}" style="accent-color:#7ee0a1"></progress><div>${[['inst',mn('Installation'),'#8fc0ff'],['vp',mn('Apartment'),'#6fe0d3'],['def',mn('Defects'),'#ffb877']].map(([k,l,c])=>{const x=stat(D.rooms,k);return `<span style="color:${c}">${l} ${x.pct}%<br>${x.done}/${x.total} done</span>`}).join('')}</div>`;if(room&&nv.sec&&nv.sec!='all')document.querySelectorAll('[data-s]').forEach(e=>e.hidden=e.dataset.s!=nv.sec);$('#bk').hidden=!stack.length;
+const rqForm=$('#rq');if(rqForm){
+  const sSel=$('#rqSite'),setBtn=$('#rqSetRooms'),selAllBtn=$('#rqSelectAll'),clrBtn=$('#rqClearAll'),picked=$('#rqPicked'),tick=$('#rqTick');
+  const getCheckedIds=()=>[...rqForm.querySelectorAll('.rqRoomCb:checked')].map(cb=>cb.value);
+  const syncPicked=(ids=getCheckedIds())=>{
+    const sid=sSel.value;
+    const rooms=D.rooms.filter(r=>r.siteId==sid&&ids.includes(r.id)).sort((a,b)=>String(a.level||'').localeCompare(String(b.level||''),undefined,{numeric:true})||String(a.no||'').localeCompare(String(b.no||''),undefined,{numeric:true}));
+    picked.textContent=rooms.length?`✓ Selected ${rooms.length} room(s): `+rooms.map(r=>`L${r.level||'1'}·${r.no}`).join(', '):'✓ Reporting: All rooms (no room ticked)';
+    if(tick)tick.checked=rooms.length>0;
+  };
+  sSel.onchange=()=>{
+    nv.repSite=sSel.value;nv.repRooms=[];draw();
+  };
+  selAllBtn.onclick=()=>{
+    rqForm.querySelectorAll('.rqRoomCb').forEach(cb=>cb.checked=true);
+    syncPicked();
+  };
+  clrBtn.onclick=()=>{
+    rqForm.querySelectorAll('.rqRoomCb').forEach(cb=>cb.checked=false);
+    syncPicked();
+  };
+  setBtn.onclick=()=>{
+    const ids=getCheckedIds();
+    nv.repSite=sSel.value;
+    nv.repRooms=ids;
+    syncPicked(ids);
+  };
+  rqForm.querySelectorAll('.rqRoomCb').forEach(cb=>cb.onchange=()=>syncPicked());
+  syncPicked();
+}}
 function report(q){const c=q.cat,s=D.sites.find(x=>x.id==q.site);if(!s)return alertBox('Add a site first.');
+const checkedIds=[...document.querySelectorAll('#rq .rqRoomCb:checked')].map(cb=>cb.value);
+const targetIds=checkedIds.length?checkedIds:(nv.repSite==s.id&&Array.isArray(nv.repRooms)?nv.repRooms:[]);
 let from=q.from;const span={Daily:0,Weekly:6,Monthly:29}[c];if(span!==undefined){const d=new Date(q.to||today());d.setDate(d.getDate()-span);from=d.toISOString().slice(0,10)}
-const inR=d=>(!from||d>=from)&&(!q.to||d<=q.to),R=D.rooms.filter(r=>r.siteId==s.id&&(!q.room||r.id==q.room));
-if(c=='Individual Room'&&!q.room)return alertBox('Select a room.');
+const inR=d=>(!from||d>=from)&&(!q.to||d<=q.to),R=D.rooms.filter(r=>r.siteId==s.id&&(!targetIds.length||targetIds.includes(r.id))).sort((a,b)=>String(a.level||'').localeCompare(String(b.level||''),undefined,{numeric:true})||String(a.no||'').localeCompare(String(b.no||''),undefined,{numeric:true}));
+if(c=='Individual Room'&&!R.length)return alertBox('Tick at least one room first.');
 let h=`${D.co.logo?`<img src="${D.co.logo}" height="50" alt="">`:''}<h2>${esc(D.co.name)}</h2><p>${esc(D.co.addr)} ${esc(D.co.phone)} ${esc(D.co.email)}</p><h2>${c} Report</h2><p><b>${esc(s.name)}</b>, ${esc(s.addr)}<br>Report date ${today()}. Period ${from||'start'} to ${q.to||today()}.</p>`;
 const all=['Complete Site','Individual Room','Daily','Weekly','Monthly'].includes(c);
 if(c=='Material Usage')h+=table(['Item','Total','Used','Remaining','Unit','Used in period'],D.mats.filter(m=>m.siteId==s.id).map(m=>[esc(m.name),m.total,m.used,m.total-m.used,m.unit,D.moves.filter(x=>x.ref==m.id&&x.type=='Used'&&inR(x.date)).reduce((a,x)=>a+x.qty,0)]));
