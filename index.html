@@ -168,4 +168,384 @@ function buildNotebookRows(site, sec){
   rows.sort((a,b)=>(a.done===b.done)?(a.levelNum.localeCompare(b.levelNum,undefined,{numeric:true})||a.roomLabel.localeCompare(b.roomLabel,undefined,{numeric:true})):(a.done?1:-1));
   return rows;
 }
-</script></body></html>
+
+function notebookBtnHtml(site, sec){
+  const rows=buildNotebookRows(site,sec);
+  const openCount=rows.filter(x=>!x.done).length;
+  return `<button type="button" class="p nb-open" data-a="openNb" data-v="${sec}">📓 Open ${SEC[sec]} Notebook (${openCount} open)</button>`;
+}
+
+function openNotebook(sec, mode='all'){
+  const site=D.sites.find(x=>x.id==nv.site)||(D.sites.length==1?D.sites[0]:null);
+  if(!site)return alertBox('Add a site first.');
+  const targetSec=sec||nv.sec||'inst';
+  const allRows=buildNotebookRows(site,targetSec);
+  const openCount=allRows.filter(x=>!x.done).length;
+  const doneCount=allRows.filter(x=>x.done).length;
+  const filtered=allRows.filter(x=>mode=='done'?x.done:mode=='open'?!x.done:true);
+  const modeLabel=mode=='done'?'Completed Only':mode=='open'?'Pending / In Progress / Hold':'All Entries';
+  dlg.className='nb-dlg';
+  dlg.innerHTML=`<div class="nb-top"><div><h3 style="margin:0">📓 ${SEC[targetSec]} Notebook — ${esc(site.name)}</h3><small>Pending/In progress/Hold: <b>${openCount}</b> · Completed: <b>${doneCount}</b> · View: <b>${modeLabel}</b></small></div><button type="button" id="nbClose">Close</button></div>
+  <div class="nb-actions">
+    <button type="button" class="${mode=='all'?'p':''}" data-a="openNbMode" data-v="${targetSec}:all">All (${allRows.length})</button>
+    <button type="button" class="${mode=='open'?'p':''}" data-a="openNbMode" data-v="${targetSec}:open">⏳ Open/Hold PDF (${openCount})</button>
+    <button type="button" class="${mode=='done'?'p':''}" data-a="openNbMode" data-v="${targetSec}:done">✅ Completed PDF (${doneCount})</button>
+    <button type="button" class="p" data-a="nbPdfMode" data-v="${targetSec}:${mode}">📄 Export ${mode=='done'?'Completed':mode=='open'?'Open/Hold':'All'} PDF</button>
+  </div>
+  <input id="nbFilter" placeholder="Filter by level, room, defect or status..." style="width:100%">
+  <div class="nb-list" id="nbRows">${filtered.length?filtered.map(x=>`<div class="nb-row ${x.done?'done':'pending'}" data-q="${esc((x.scope+' '+x.summary+' '+x.startDate+' '+x.doneDate).toLowerCase())}"><span class="nb-badge">${x.badge}</span><span class="nb-meta">${esc(x.scope)}</span><span class="nb-text">${esc(x.summary)}</span><span class="nb-dates">Date: ${esc(x.startDate)} · Done: ${esc(x.doneDate)}</span></div>`).join(''):'<p>No entries in this filter.</p>'}</div>`;
+  if(!dlg.open)dlg.showModal();
+  $('#nbClose').onclick=()=>{dlg.close();dlg.className=''};
+  dlg.onclose=()=>{dlg.className=''};
+  $('#nbFilter').oninput=e=>{const q=e.target.value.trim().toLowerCase();document.querySelectorAll('#nbRows .nb-row').forEach(el=>{el.hidden=q&&!el.dataset.q.includes(q)})};
+}
+
+function drill(){
+  const site=D.sites.find(x=>x.id==nv.site)||(D.sites.length==1?D.sites[0]:null);
+  if(!site)return '<h2>Choose a site</h2>'+D.sites.map(x=>`<div class="card">${btn(esc(x.name),'pick',x.id,'p')}</div>`).join('');
+  const rs=D.rooms.filter(r=>r.siteId==site.id);
+  if(!nv.sec)return `<h2>${esc(site.name)}</h2><div class="g">${Object.entries(SEC).map(([k,l])=>`<div class="card c-${k}">${btn(l,'pickSec',k,'p')}<br>${stat(rs,k).html}</div>`).join('')}</div>`;
+  if(nv.level===undefined){
+    const L=levels(site.id);
+    if(!L.length)return `<h2>${SEC[nv.sec]||'All work'}: levels</h2>${notebookBtnHtml(site,nv.sec)}${btn('+ Add level','addLevel',site.id,'p')}<p class="card">No levels found yet. Add a level or check rooms.</p>`;
+    return `<h2>${SEC[nv.sec]||'All work'}: levels</h2>${notebookBtnHtml(site,nv.sec)}${btn('+ Add level','addLevel',site.id,'p')}<div class="g">${L.map((l,i)=>{
+      const x=rs.filter(r=>r.level==l);
+      const n=v=>x.filter(r=>rstate(r,nv.sec)==v).length;
+      return `<div class="card">${fill('Level '+esc(l),stat(x,nv.sec),'pickLevel',i)}<br>Rooms: ${n('done')} complete, ${n('prog')} in progress, ${n('hold')} on hold<br>${x.length} rooms<br>${stat(x,nv.sec).html}${btn('✏️ Edit','editLevel',i)}${x.length?'':btn('Remove level','dropLevel',i)}</div>`;
+    }).join('')}</div>`;
+  }
+  return `<h2>${SEC[nv.sec]||'All work'}: level ${esc(nv.level)}</h2>${btn('Add room','addRoom',site.id)}${rs.filter(r=>r.level==nv.level).sort((a,b)=>a.no.localeCompare(b.no,undefined,{numeric:true})).map(r=>{
+    const x=stat([r],nv.sec);const st=rstate(r,nv.sec);
+    return `<div class="card">${fill('Room '+esc(r.no),x,'open',r.id)}<div class="three">${[['hold','On hold','#c5221f'],['prog','In progress','#b06000'],['done','Complete','#1e7e34']].map(([v,l,c])=>`<button type="button" data-a="setRoom" data-v="${r.id}:${v}" style="${st==v?'background:'+c+';color:#fff;border-color:'+c:''}">${st==v?'✓ ':''}${l}</button>`).join('')}</div></div>`;
+  }).join('')}`;
+}
+
+function triggerPrintOrFallback(htmlContent, docTitle='Marble Site Report'){
+  if(dlg.open){dlg.className='';dlg.close()}
+  $('#rep').innerHTML=htmlContent;
+  const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const runPrint=()=>{
+    try{
+      window.print();
+    }catch(e){
+      openPrintFallback(htmlContent,docTitle);
+    }
+  };
+  if(standalone){
+    setTimeout(()=>{
+      openPrintFallback(htmlContent,docTitle);
+    },180);
+    try{window.print()}catch(e){}
+  }else{
+    setTimeout(runPrint,250);
+  }
+}
+
+function openPrintFallback(htmlContent, docTitle){
+  const safeHtml=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(docTitle)}</title><style>body{font:13px/1.45 system-ui,sans-serif;margin:16px;color:#111}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}th{background:#e8f1fb}.bar{position:sticky;top:0;background:#12284b;color:#fff;padding:10px 12px;display:flex;gap:8px;align-items:center;justify-content:space-between;margin:-16px -16px 14px}button{font:inherit;padding:8px 12px;border-radius:6px;border:0;background:#fff;color:#12284b;font-weight:700;cursor:pointer}@media print{.bar{display:none}}</style></head><body><div class="bar"><span>Save as PDF via Share / Print</span><button onclick="window.print()">Print / PDF</button></div>${htmlContent}</body></html>`;
+  try{
+    const blob=new Blob([safeHtml],{type:'text/html'});
+    const url=URL.createObjectURL(blob);
+    const w=window.open(url,'_blank');
+    if(!w){
+      dlg.className='nb-dlg';
+      dlg.innerHTML=`<div class="nb-top"><h3 style="margin:0">PDF Preview (Home Screen)</h3><button type="button" id="fbClose">Close</button></div><p><small>Open in Safari for best Save as PDF support.</small></p><div style="max-height:58vh;overflow:auto;background:#fff;color:#111;padding:12px;border-radius:8px">${htmlContent}</div><div style="margin-top:10px"><button type="button" class="p" onclick="window.print()">Try Print</button></div>`;
+      dlg.showModal();
+      $('#fbClose').onclick=()=>{dlg.close();dlg.className=''};
+    }
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(e){
+    alertBox('Open this page in Safari to save as PDF.');
+  }
+}
+
+function notebookPdf(sec, mode='all'){
+  const site=D.sites.find(x=>x.id==nv.site)||(D.sites.length==1?D.sites[0]:null);
+  if(!site)return alertBox('Add a site first.');
+  const targetSec=sec||nv.sec||'inst';
+  const allRows=buildNotebookRows(site,targetSec);
+  const rows=allRows.filter(x=>mode=='done'?x.done:mode=='open'?!x.done:true).sort((a,b)=>a.levelNum.localeCompare(b.levelNum,undefined,{numeric:true})||a.roomLabel.localeCompare(b.roomLabel,undefined,{numeric:true}));
+  const titleMode=mode=='done'?'Completed Only':mode=='open'?'Pending / In Progress / Hold':'All Entries';
+  const openN=rows.filter(x=>!x.done).length;
+  const doneN=rows.filter(x=>x.done).length;
+  const grouped=new Map();
+  for(const x of rows){
+    if(!grouped.has(x.levelLabel))grouped.set(x.levelLabel,[]);
+    grouped.get(x.levelLabel).push(x);
+  }
+  let body='';
+  for(const [lvlTitle,list] of grouped.entries()){
+    body+=`<h4 style="margin:14px 0 6px;padding:6px 10px;background:#e8f1fb;border-left:4px solid #12284b">${esc(lvlTitle)} (${list.length} item${list.length==1?'':'s'})</h4>`+
+      table(['Level','Room','Work / Defect','Status','Date','Completed'],list.map(x=>[esc(x.levelLabel),esc(x.roomLabel),esc(x.summary),`${x.badge} ${esc(x.statusLabel)}`,esc(x.startDate),esc(x.doneDate)]));
+  }
+  const h=`<div style="border-bottom:2px solid #12284b;padding-bottom:8px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:12px"><div>${D.co.logo?`<img src="${D.co.logo}" height="42" alt="" style="vertical-align:middle;margin-right:8px">`:''}<strong style="font-size:18px;color:#12284b">${esc(D.co.name||'Marble Site Manager')}</strong><div style="font-size:12px;color:#444">${esc(site.name)} · ${SEC[targetSec]} Notebook (${titleMode})</div></div><div style="text-align:right;font-size:12px"><div>Date: <b>${today()}</b></div><div>Total: <b>${rows.length}</b> · Open/Hold: <b>${openN}</b> · Done: <b>${doneN}</b></div></div></div>`+(body||'<p>No records yet.</p>');
+  triggerPrintOrFallback(h,`${SEC[targetSec]} - ${titleMode}`);
+}
+
+function demo(){
+  const d={
+    co:{name:'Your Marble Company'},
+    sites:[{id:'s1',name:'Demo: Harbour Residences',addr:'12 Sample Road',client:'Demo Client',start:today(),levels:['14','16']}],
+    rooms:[newRoom('s1','14-01'),newRoom('s1','14-02'),newRoom('s1','16-01')],
+    defects:[],
+    mats:[{id:'m1',siteId:'s1',name:'Carrara White',cat:'Floor Marble',total:800,used:320,unit:'sq ft'}],
+    moves:[],
+    workers:[{id:'w1',name:'Demo Worker',role:'Installer',team:'A',siteId:'s1'}],
+    logs:[],
+    photos:[]
+  };
+  d.rooms[0].inst={status:'In Progress',pct:40,marble:'Carrara White',qty:220,unit:'sq ft',start:today()};
+  d.rooms[0].tasks={
+    inst:[{id:'t1',n:'Floor marble',s:'prog',done:false},{id:'t2',n:'Wall marble',s:'',done:false}],
+    vp:[{id:'t3',n:'Floor marble',s:'done',done:true}]
+  };
+  d.rooms[2].tasks={
+    inst:[{id:'t4',n:'Floor marble',s:'done',done:true},{id:'t5',n:'Wall marble',s:'done',done:true}],
+    vp:[{id:'t6',n:'Floor marble',s:'done',done:true}]
+  };
+  d.defects.push(
+    {id:'d1',roomId:d.rooms[0].id,n:1,desc:'Hairline chip',loc:'Kitchen top',status:'Pending',reported:today(),done:''},
+    {id:'d2',roomId:d.rooms[2].id,n:1,desc:'Edge polish',loc:'Vanity top',status:'Complete',reported:today(),done:today()}
+  );
+  return d;
+}
+let D,db,tab='Dashboard',room=null,warn='';
+F.photos=F.photo;
+async function load(){try{db=await new Promise((ok,no)=>{const r=indexedDB.open('msm',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>ok(r.result);r.onerror=no});
+D=await new Promise((ok,no)=>{const r=db.transaction('k').objectStore('k').get('d');r.onsuccess=()=>ok(r.result);r.onerror=no})}catch(e){db=null;warn='Saving is unavailable in this viewer. Download the file and open it in a browser.'}D=D||demo();sync();draw()}
+function save(){sync();if(db){try{const t=db.transaction('k','readwrite');t.objectStore('k').put(D,'d');t.onabort=()=>alertBox('Save failed. Storage may be full; export a backup.')}catch(e){alertBox('Save failed. Export a backup.')}}draw()}
+const dlg=$('dialog');
+function alertBox(m){dlg.innerHTML=`<p>${esc(m)}</p><button type="button" onclick="this.closest('dialog').close()">Close</button>`;dlg.open||dlg.showModal()}
+function ask(m,fn){dlg.innerHTML=`<p>${esc(m)}</p><button type="button" id="y" class="p">Confirm</button><button type="button" id="x">Cancel</button>`;dlg.showModal();$('#y').onclick=()=>{dlg.close();fn()};$('#x').onclick=()=>dlg.close()}
+const opts=(a,v)=>a.map(o=>{const [k,l]=Array.isArray(o)?o:[o,o];return `<option value="${esc(k)}" ${k==v?'selected':''}>${esc(l)}</option>`}).join('');
+const siteOpts=()=>D.sites.map(s=>[s.id,s.name]);
+function form(title,key,o,done){dlg.innerHTML=`<form><h3>${title}</h3>${F[key].map(([k,l,t='text'])=>{const v=o[k]??'';let c;
+if(Array.isArray(t)||t=='site')c=`<select name="${k}">${opts(t=='site'?siteOpts():t,v)}</select>`;else if(t=='area')c=`<textarea name="${k}">${esc(v)}</textarea>`;else if(t=='file')c=`<input type="file" accept="image/*" name="${k}">`;else c=`<input name="${k}" type="${t}" ${t=='number'?'min="0" step="any"':''} ${k=='pct'?'max="100"':''} value="${esc(v||(t=='date'&&k=='date'?today():v))}">`;return `<label>${l}${c}</label>`}).join('')}<button class="p">Save</button><button type="button" id="x">Cancel</button></form>`;
+dlg.showModal();$('#x').onclick=()=>dlg.close();
+$('form').onsubmit=async e=>{e.preventDefault();for(const [k,,t] of F[key]){const el=e.target.elements[k];if(t=='file'){if(el.files[0])o[k]=await shrink(el.files[0])}else o[k]=t=='number'?Math.max(0,+el.value):el.value}
+if('pct'in o){o.pct=Math.min(100,o.pct);if(o.status=='Complete')o.pct=100}dlg.close();done(o);save()}}
+async function shrink(f){
+  try{
+    const i=await createImageBitmap(f);
+    const s=Math.min(1,1000/Math.max(i.width,i.height));
+    const c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(i.width*s));
+    c.height=Math.max(1,Math.round(i.height*s));
+    c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+    if(i.close)i.close();
+    return c.toDataURL('image/jpeg',.75);
+  }catch(e){
+    return new Promise((ok,no)=>{
+      const reader=new FileReader();
+      reader.onload=()=>{
+        const img=new Image();
+        img.onload=()=>{
+          const s=Math.min(1,1000/Math.max(img.width,img.height));
+          const c=document.createElement('canvas');
+          c.width=Math.max(1,Math.round(img.width*s));
+          c.height=Math.max(1,Math.round(img.height*s));
+          c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+          ok(c.toDataURL('image/jpeg',.75));
+        };
+        img.onerror=no;
+        img.src=reader.result;
+      };
+      reader.onerror=no;
+      reader.readAsDataURL(f);
+    });
+  }
+}
+function own(r){const ownObj=r?.own||{batchTotal:0,batchDone:0};const l=D.defects.filter(d=>d.roomId==r.id),bt=+(ownObj.batchTotal||0),bd=+(ownObj.batchDone||0),total=l.length+bt,done=l.filter(d=>d.status=='Complete').length+Math.min(bd,bt);return{list:l,total,done,left:total-done,pct:total?Math.round(done/total*100):null}}
+const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):0;
+const rpct=r=>avg([+r.inst.pct,+r.vp.pct,own(r).pct].filter(v=>v!==null));
+const sname=i=>D.sites.find(s=>s.id==i)?.name||'';
+const btn=(l,a,v='',c='')=>`<button type="button" class="${c}" data-a="${a}" data-v="${v}">${l}</button>`;
+const bar=p=>`<progress max="100" value="${p}"></progress>`;
+const table=(h,rows)=>rows.length?`<div style="overflow-x:auto"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`:'<p>No records yet.</p>';
+const pics=(list,edit)=>`<div class="ph">${[...list].filter(p=>p&&p.src).sort((a,b)=>(a.cat>b.cat)-(a.cat<b.cat)).map(p=>`<figure><img src="${p.src}" alt="${esc(p.desc)}"><b>${p.cat}</b> ${p.date}<br>${esc(p.room)} ${esc(p.desc)}${edit?'<br>'+btn('Edit','edit','photos:'+p.id)+btn('Delete','del','photos:'+p.id):''}</figure>`).join('')}</div>`;
+const gallery=(ref,sec)=>pics(D.photos.filter(p=>p.ref==ref&&p.sec==sec),1)+btn('Take photo','cam',ref+':'+sec)+btn('Upload photos','uploadPhoto',ref+':'+sec);
+const roomCard=r=>{const o=own(r);return `<div class="card"><h3>Room ${esc(r.no)}</h3>${esc(sname(r.siteId))}<br>Installation ${r.inst.pct}%, VP ${r.vp.pct}%, defects ${o.done}/${o.total}${bar(rpct(r))}${btn('Open','open',r.id,'p')}${btn('Delete','del','rooms:'+r.id)}</div>`};
+const info=(key,o)=>table(['Item','Detail'],F[key].filter(f=>o[f[0]]!==undefined&&o[f[0]]!=='').map(([k,l])=>[l,esc(o[k])]));
+function view(){const R=D.rooms,O=R.map(own),sum=k=>O.reduce((a,o)=>a+o[k],0);
+if(room){const r=R.find(x=>x.id==room),o=own(r);return `<h2>Level ${esc(r.level)}, Room ${esc(r.no)}, ${esc(sname(r.siteId))}</h2>${btn('✏️ Edit room','edit','rooms:'+r.id)}<div class="g">
+<section class="card" data-s="inst"><h3>Installation</h3>${taskBox(r,'inst')}${info('inst',r.inst)}${btn('Edit installation','sec','inst','p')}${gallery(r.id,'inst')}</section>
+<section class="card" data-s="vp"><h3>Apartment (VP)</h3>${taskBox(r,'vp')}${info('vp',r.vp)}${btn('Edit VP','sec','vp','p')}${gallery(r.id,'vp')}</section>
+<section class="card" data-s="def"><h3>Owner defects</h3>Total ${o.total}, completed ${o.done}, remaining ${o.left}, ${o.pct??'–'}%${bar(o.pct||0)}${btn('Add defect','addDef','','p')}${btn('Batch quantities','sec','own')}<p><small>Batch counts are only for defects without their own record. When you add a record for one of them, lower the batch total.</small></p>
+${o.list.map(d=>`<div class="card"><b>#${d.n}</b> ${esc(d.desc)}<br>${esc(d.loc)}, ${d.status}<br>Reported ${d.reported||'–'}, completed ${d.done||'–'}<br>${btn('Edit','edit','defects:'+d.id)}${btn('Delete','del','defects:'+d.id)}${gallery(d.id,'def')}</div>`).join('')}</section></div>
+<div data-s="inst"><h3>Work stages</h3><div class="g">${STAGES.map((n,i)=>{const s=r.stages[i]||{status:'Pending'};return `<div class="card"><b>${i+1}. ${esc(n)}</b> ${btn('✏️','renameStage',i)}<br>${s.status} ${s.date||''} ${s.qty?'Qty '+s.qty:''}<br>${esc(s.notes)}<br>${btn('Update','stage',i)}${gallery(r.id,'s'+i)}</div>`}).join('')}</div></div>${btn('Delete room','dropRoom',r.id)}`}
+const h=`<h2>${mn(tab)}</h2>`;
+if(['Installation','Apartment','Defects'].includes(tab)||nv.sec)return drill();
+if(tab=='Dashboard')return h+(warn?`<p class="card">${warn}</p>`:'')+`<div class="g k">${[['Sites',D.sites.length],['Rooms',R.length],['Workers',D.workers.length],['Defects',sum('total')],['Completed',sum('done')],['Remaining',sum('left')],['Overall progress',avg(R.map(rpct))+'%']].map(([l,v])=>`<div class="card">${l}<b>${v}</b></div>`).join('')}</div><h3>Site progress</h3>${D.sites.map(s=>{const p=avg(R.filter(r=>r.siteId==s.id).map(rpct));return `<div class="card">${esc(s.name)}: ${p}%${bar(p)}</div>`}).join('')}
+<h3>Pending work</h3>${table(['Room','Outstanding'],R.filter(r=>rpct(r)<100).map(r=>[btn(esc(r.no),'open',r.id),[r.inst.status!='Complete'&&'Installation',r.vp.status!='Complete'&&'VP',own(r).left&&own(r).left+' defects'].filter(Boolean).join(', ')]))}<h3>Recently updated rooms</h3><div class="g">${[...R].sort((a,b)=>b.upd-a.upd).slice(0,3).map(roomCard).join('')}</div>`;
+if(tab=='Sites')return h+btn('Add site','add','sites','p')+D.sites.map(s=>`<div class="card"><h3>${esc(s.name)}</h3>${info('sites',s)}${btn('Add room','addRoom',s.id,'p')}${btn('Edit','edit','sites:'+s.id)}${btn('Delete','del','sites:'+s.id)}${gallery(s.id,'site')}</div>`).join('');
+if(tab=='Materials')return h+btn('Add material','add','mats','p')+`<div class="g">${D.mats.map(m=>`<div class="card"><h3>${esc(m.name)}</h3>${m.cat}, ${esc(sname(m.siteId))}<br>Total ${m.total}, used ${m.used}, remaining ${m.total-m.used} ${m.unit}<br>${btn('Stock movement','move',m.id,'p')}${btn('Edit','edit','mats:'+m.id)}${btn('Delete','del','mats:'+m.id)}${table(['Date','Type','Qty','Note',''],D.moves.filter(x=>x.ref==m.id).map(x=>[x.date,x.type,x.qty,esc(x.note),btn('Edit','editMove',D.moves.indexOf(x))]))}</div>`).join('')}</div>`;
+if(tab=='Workers')return h+btn('Add worker','add','workers','p')+`<div class="g">${D.workers.map(w=>`<div class="card"><h3>${esc(w.name)}</h3>${esc(w.role)}, team ${esc(w.team)}, ${esc(w.phone)}<br>${esc(sname(w.siteId))}<br>${btn('Record day','log',w.id,'p')}${btn('Edit','edit','workers:'+w.id)}${btn('Delete','del','workers:'+w.id)}${table(['Date','Attendance','Work',''],D.logs.filter(l=>l.ref==w.id).map(l=>[l.date,l.att,esc(l.work),btn('Edit','editLog',D.logs.indexOf(l))]))}</div>`).join('')}</div>`;
+if(tab=='Reports'){
+  const defSite=nv.repSite||D.sites[0]?.id||'';
+  const siteRooms=R.filter(r=>!defSite||r.siteId==defSite).sort((a,b)=>String(a.level||'').localeCompare(String(b.level||''),undefined,{numeric:true})||String(a.no||'').localeCompare(String(b.no||''),undefined,{numeric:true}));
+  const validIds=new Set(siteRooms.map(r=>r.id));
+  const selectedIds=(nv.repRooms||[]).filter(id=>validIds.has(id));
+  const pickedLabel=selectedIds.length
+    ?`✓ Selected ${selectedIds.length} room(s): `+siteRooms.filter(r=>selectedIds.includes(r.id)).map(r=>`L${r.level||'1'}·${r.no}`).join(', ')
+    :'✓ Reporting: All rooms (no room ticked)';
+  return h+`<form class="card" id="rq">
+    <label>Report<select name="cat">${opts(['Complete Site','Individual Room','Installation','VP Unit','Owner Defects','Daily','Weekly','Monthly','Material Usage','Worker Attendance'])}</select></label>
+    <label>Site<select name="site" id="rqSite">${opts(siteOpts(),defSite)}</select></label>
+    <div class="rep-checklist">
+      <div class="rep-check-head">
+        <b>Select rooms to include (tick multiple)</b>
+        <div>
+          <button type="button" id="rqSelectAll">Select All</button>
+          <button type="button" id="rqClearAll">Clear</button>
+          <button type="button" class="p" id="rqSetRooms">✓ Set Selected</button>
+        </div>
+      </div>
+      <div class="rep-check-list" id="rqRoomChecks">
+        ${siteRooms.length?siteRooms.map(r=>`<label class="rep-check-item"><input type="checkbox" class="rqRoomCb" value="${esc(r.id)}" ${selectedIds.includes(r.id)?'checked':''}><span>L${esc(r.level||'1')} · Room ${esc(r.no)}</span></label>`).join(''):'<p style="margin:0"><small>No rooms in this site.</small></p>'}
+      </div>
+    </div>
+    <div class="rep-room-bar">
+      <span class="rep-picked" id="rqPicked">${esc(pickedLabel)}</span>
+      <label style="display:inline-flex;align-items:center;gap:6px;margin:0;width:auto">
+        <input type="checkbox" id="rqTick" ${selectedIds.length?'checked':''} style="width:auto"> Confirm room report
+      </label>
+    </div>
+    <label>From<input type="date" name="from"></label>
+    <label>To<input type="date" name="to" value="${today()}"></label>
+    <label>Prepared by<input name="by"></label>
+    <label>Remarks<textarea name="rem"></textarea></label>
+    <button class="p">Create PDF</button>
+    <p><small>Choose “Save as PDF” in the print window, then share the saved file by WhatsApp or email. Daily, weekly and monthly reports end on the “To” date. Progress figures show the position today.</small></p>
+  </form>`;
+}
+return h+`<div class="card">${btn('✏️ Edit menu names','editMenu','','p')}</div><div class="card">${btn('Edit company profile','company','','p')}${info('co',{...D.co,logo:D.co.logo?'Added':''})}</div><div class="card">${btn('Export backup','backup','','p')}${btn('Restore backup','restore')}<p>Data is stored on this device only. It does not sync to other devices. Export a backup often.</p></div>`}
+function draw(){try{if(room&&!D.rooms.some(r=>r.id==room))room=null;$('header').innerHTML=(D.co.logo?`<img src="${D.co.logo}" alt="">`:'')+esc(D.co.name||'Marble Site Manager');$('nav').innerHTML=MENU.map(t=>btn(mn(t),'tab',t,t==tab?'on':'')).join('');$('main').innerHTML=view();const all=avg(D.rooms.map(rpct));
+$('footer').innerHTML=`<b>Total work: ${all}% done, ${100-all}% remaining</b><progress max="100" value="${all}" style="accent-color:#7ee0a1"></progress><div>${[['inst',mn('Installation'),'#8fc0ff'],['vp',mn('Apartment'),'#6fe0d3'],['def',mn('Defects'),'#ffb877']].map(([k,l,c])=>{const x=stat(D.rooms,k);return `<span style="color:${c}">${l} ${x.pct}%<br>${x.done}/${x.total} done</span>`}).join('')}</div>`;if(room&&nv.sec&&nv.sec!='all')document.querySelectorAll('[data-s]').forEach(e=>e.hidden=e.dataset.s!=nv.sec);$('#bk').hidden=!stack.length;
+const rqForm=$('#rq');if(rqForm){
+  const sSel=$('#rqSite'),setBtn=$('#rqSetRooms'),selAllBtn=$('#rqSelectAll'),clrBtn=$('#rqClearAll'),picked=$('#rqPicked'),tick=$('#rqTick');
+  const getCheckedIds=()=>[...rqForm.querySelectorAll('.rqRoomCb:checked')].map(cb=>cb.value);
+  const syncPicked=(ids=getCheckedIds())=>{
+    const sid=sSel.value;
+    const rooms=D.rooms.filter(r=>r.siteId==sid&&ids.includes(r.id)).sort((a,b)=>String(a.level||'').localeCompare(String(b.level||''),undefined,{numeric:true})||String(a.no||'').localeCompare(String(b.no||''),undefined,{numeric:true}));
+    picked.textContent=rooms.length?`✓ Selected ${rooms.length} room(s): `+rooms.map(r=>`L${r.level||'1'}·${r.no}`).join(', '):'✓ Reporting: All rooms (no room ticked)';
+    if(tick)tick.checked=rooms.length>0;
+  };
+  sSel.onchange=()=>{
+    nv.repSite=sSel.value;nv.repRooms=[];draw();
+  };
+  selAllBtn.onclick=()=>{
+    rqForm.querySelectorAll('.rqRoomCb').forEach(cb=>cb.checked=true);
+    syncPicked();
+  };
+  clrBtn.onclick=()=>{
+    rqForm.querySelectorAll('.rqRoomCb').forEach(cb=>cb.checked=false);
+    syncPicked();
+  };
+  setBtn.onclick=()=>{
+    const ids=getCheckedIds();
+    nv.repSite=sSel.value;
+    nv.repRooms=ids;
+    syncPicked(ids);
+  };
+  rqForm.querySelectorAll('.rqRoomCb').forEach(cb=>cb.onchange=()=>syncPicked());
+  syncPicked();
+}}catch(err){$('main').innerHTML=`<div class="card"><h3>View error</h3><p>${esc(err?.message||err)}</p></div>`;}}
+function report(q){const c=q.cat,s=D.sites.find(x=>x.id==q.site);if(!s)return alertBox('Add a site first.');
+const checkedIds=[...document.querySelectorAll('#rq .rqRoomCb:checked')].map(cb=>cb.value);
+const targetIds=checkedIds.length?checkedIds:(nv.repSite==s.id&&Array.isArray(nv.repRooms)?nv.repRooms:[]);
+let from=q.from;const span={Daily:0,Weekly:6,Monthly:29}[c];if(span!==undefined){const d=new Date(q.to||today());d.setDate(d.getDate()-span);from=d.toISOString().slice(0,10)}
+const inR=d=>(!from||d>=from)&&(!q.to||d<=q.to),R=D.rooms.filter(r=>r.siteId==s.id&&(!targetIds.length||targetIds.includes(r.id))).sort((a,b)=>String(a.level||'').localeCompare(String(b.level||''),undefined,{numeric:true})||String(a.no||'').localeCompare(String(b.no||''),undefined,{numeric:true}));
+if(c=='Individual Room'&&!R.length)return alertBox('Tick at least one room first.');
+let h=`${D.co.logo?`<img src="${D.co.logo}" height="50" alt="">`:''}<h2>${esc(D.co.name)}</h2><p>${esc(D.co.addr)} ${esc(D.co.phone)} ${esc(D.co.email)}</p><h2>${c} Report</h2><p><b>${esc(s.name)}</b>, ${esc(s.addr)}<br>Report date ${today()}. Period ${from||'start'} to ${q.to||today()}.</p>`;
+const all=['Complete Site','Individual Room','Daily','Weekly','Monthly'].includes(c);
+if(c=='Material Usage')h+=table(['Item','Total','Used','Remaining','Unit','Used in period'],D.mats.filter(m=>m.siteId==s.id).map(m=>[esc(m.name),m.total,m.used,m.total-m.used,m.unit,D.moves.filter(x=>x.ref==m.id&&x.type=='Used'&&inR(x.date)).reduce((a,x)=>a+x.qty,0)]));
+else{if(c!='Worker Attendance'){const O=R.map(own),n=k=>O.reduce((a,o)=>a+o[k],0);h+=`<p>Overall ${avg(R.map(rpct))}%. Defects: ${n('total')} total, ${n('done')} completed, ${n('left')} remaining.</p>`;
+for(const r of R){h+=`<h3>Level ${esc(r.level||'1')} · Room ${esc(r.no)}</h3>`;const secs=all?['inst','vp','def']:[{Installation:'inst','VP Unit':'vp','Owner Defects':'def'}[c]],ids=[];
+for(const k of secs){if(k=='def'){const o=own(r);h+=`<h4>Owner defects: ${o.done} of ${o.total} completed, ${o.left} remaining</h4>`+table(['No.','Description','Location','Status','Reported','Completed'],o.list.map(d=>[d.n,esc(d.desc),esc(d.loc),d.status,d.reported,d.done]));ids.push(...o.list.map(d=>[d.id,'def']))}else{h+=`<h4>${SEC[k]}: ${r[k].status}, ${r[k].pct}%</h4>`+table(['Task','Status','Reason'],r.tasks[k].map(t=>[esc(t.n),TS[t.s]||'Not started',esc(t.why)]))+info(k,r[k]);ids.push([r.id,k],...r.tasks[k].map(t=>[r.id,'t-'+k+'-'+t.id]))}}
+if(all){h+='<h4>Work stages</h4>'+table(['Stage','Status','Date','Qty','Notes'],STAGES.map((n,i)=>{const x=r.stages[i]||{};return[n,x.status||'Pending',x.date||'',x.qty||'',esc(x.notes)]}));STAGES.forEach((n,i)=>ids.push([r.id,'s'+i]))}
+h+=pics(D.photos.filter(p=>inR(p.date)&&ids.some(([a,b])=>p.ref==a&&p.sec==b)))}}
+if(c=='Worker Attendance'||['Daily','Weekly','Monthly','Complete Site'].includes(c))h+='<h3>Attendance and work progress</h3>'+table(['Date','Worker','Attendance','Work'],D.logs.filter(l=>inR(l.date)&&D.workers.find(w=>w.id==l.ref)?.siteId==s.id).map(l=>[l.date,esc(D.workers.find(w=>w.id==l.ref)?.name||'Unknown'),l.att,esc(l.work)]))}
+triggerPrintOrFallback(h+`<p><b>Remarks:</b> ${esc(q.rem)}</p><br><br><table><tr><td height=\"70\">Prepared by: ${esc(q.by)}<br><br>Signature and date:</td><td>Checked by:<br><br>Signature and date:</td></tr></table>`,`${c} Report`)}
+function addPhoto(v,cam){
+  const [ref,sec]=v.split(':');
+  const i=document.createElement('input');
+  i.type='file';
+  i.accept='image/*';
+  if(cam)i.capture='environment';
+  else i.multiple=true;
+  i.style.display='none';
+  document.body.appendChild(i);
+  i.onchange=async()=>{
+    const files=Array.from(i.files||[]);
+    i.remove();
+    if(!files.length)return;
+    let src;
+    try{
+      src=await Promise.all(files.map(shrink));
+    }catch(e){
+      return alertBox('That file could not be read as a photo.');
+    }
+    form('Photo details','photo',{},p=>src.forEach(x=>D.photos.push({...p,id:id(),ref,sec,src:x,room:D.rooms.find(r=>r.id==room)?.no||''})));
+  };
+  i.click();
+}
+const askText=(label,v,done)=>{dlg.innerHTML=`<form id="ef"><label>${label}<input name="n" value="${esc(v)}" required></label><button class="p">Save</button><button type="button" id="x">Cancel</button></form>`;dlg.showModal();$('#x').onclick=()=>dlg.close();$('#ef').onsubmit=e=>{e.preventDefault();const n=e.target.elements.n.value.trim();dlg.close();if(n){done(n);save()}}};
+const touch=()=>{const r=D.rooms.find(x=>x.id==room);if(r)r.upd=Date.now()};
+const cur=()=>D.rooms.find(x=>x.id==room);
+const A={tab:v=>{const idx=MENU.indexOf(v);const key=idx>=0?MENU[idx]:v;const k={Installation:'inst',Apartment:'vp',Defects:'def'}[key];tab=key;nv=k?{sec:k,site:nv.site||(D.sites.length==1?D.sites[0].id:'')}:{};room=null;draw()},
+pick:v=>{nv.site=v;draw()},pickSec:v=>{nv.sec=v;draw()},
+pickLevel:i=>{const sid=nv.site||D.sites[0].id;nv.level=levels(sid)[i];draw()},
+openNb:sec=>openNotebook(sec,'all'),openNbMode:v=>{const [s,m]=v.split(':');openNotebook(s,m)},nbPdf:sec=>notebookPdf(sec,'all'),nbPdfMode:v=>{const [s,m]=v.split(':');notebookPdf(s,m)},
+up:()=>{if(nv.level!==undefined)delete nv.level;else if(nv.sec)delete nv.sec;else delete nv.site;draw()},
+mark:v=>{const [k,i,x]=v.split(':'),t=cur().tasks[k][i],set=(s,why)=>{t.s=s;t.why=why;touch();save()};
+if(t.s==x)return set('','');if(x!='hold')return set(x,'');
+dlg.innerHTML=`<form id="hf"><label>Why is it on hold?<select name="w">${opts(WHY)}</select></label><label>Details<input name="d"></label><button class="p">Save</button></form>`;dlg.showModal();$('#hf').onsubmit=e=>{e.preventDefault();const f=e.target.elements;dlg.close();set('hold',f.w.value+(f.d.value?' - '+f.d.value:''))}},
+dropRoom:i=>{A.del('rooms:'+i)},
+renameTask:v=>{const [k,i]=v.split(':'),t=cur().tasks[k][i];askText('Work name',t.n,n=>{t.n=n;touch()})},
+renameStage:i=>askText('Stage name',STAGES[i],n=>{STAGES[i]=n;D.stageNames=[...STAGES]}),
+editLevel:i=>{const st=D.sites.find(x=>x.id==(nv.site||D.sites[0].id)),old=levels(st.id)[i];askText('Level name or number',old,n=>{st.levels=[...new Set([...(st.levels||[]).filter(x=>x!=old),n])];D.rooms.forEach(r=>{if(r.siteId==st.id&&r.level==old)r.level=n})})},
+editMove:i=>{const x=D.moves[i],m=D.mats.find(a=>a.id==x.ref),f=t=>t=='Used'?'used':'total';form('Edit movement','move',{...x},o=>{m[f(x.type)]-=x.qty;m[f(o.type)]=+m[f(o.type)]+o.qty;D.moves[i]=o})},
+editLog:i=>form('Edit daily record','logs',{...D.logs[i]},o=>{D.logs[i]=o}),
+setRoom:v=>{const [i,to]=v.split(':'),r=D.rooms.find(x=>x.id==i),k=nv.sec,x=stat([r],k),was=rstate(r,k),next=was==to?'':to;
+if(next=='done'&&!x.total)return alertBox('This room has no items to complete yet.');
+const all=on=>{if(k=='def'){D.defects.filter(d=>d.roomId==i).forEach(d=>{if(on){d.prev=[d.status,d.done];d.status='Complete';d.done=d.done||today()}else{[d.status,d.done]=d.prev||['Pending',''];delete d.prev}});
+if(on){r.own.prev=r.own.batchDone;r.own.batchDone=r.own.batchTotal}else r.own.batchDone=r.own.prev||0}
+else r.tasks[k].forEach(t=>{if(on){t.prev=t.s;t.s='done'}else{t.s=t.prev||'';delete t.prev}})};
+const go=()=>{if(next=='done')all(true);else if(was=='done')all(false);r.mark={...r.mark,[k]:next=='done'?'':next};r.upd=Date.now();save()};
+was=='done'?ask(`Reopen Room ${r.no}? Work marked complete will be restored to its earlier state.`,go):go()},
+editMenu:()=>{dlg.innerHTML=`<form id="mf"><h3>Menu names</h3>${MENU.map(k=>`<label>${k}<input name="${k}" maxlength="24" value="${mn(k)}"></label>`).join('')}<button class="p">Save</button><button type="button" id="x">Cancel</button></form>`;dlg.showModal();$('#x').onclick=()=>dlg.close();$('#mf').onsubmit=e=>{e.preventDefault();D.menu={};MENU.forEach(k=>{const v=e.target.elements[k].value.trim();if(v&&v!=k)D.menu[k]=v});dlg.close();save()}},
+addLevel:sid=>{dlg.innerHTML='<form id="lf"><label>Level name or number<input name="n" required></label><button class="p">Save</button></form>';dlg.showModal();$('#lf').onsubmit=e=>{e.preventDefault();const st=D.sites.find(x=>x.id==sid),n=e.target.elements.n.value.trim();dlg.close();if(n){st.levels=[...new Set([...(st.levels||[]),n])];save()}}},
+dropLevel:i=>{const st=D.sites.find(x=>x.id==(nv.site||D.sites[0].id)),n=levels(st.id)[i];ask('Remove this empty level?',()=>{st.levels=(st.levels||[]).filter(x=>x!=n);save()})},
+
+addTask:k=>{const n=cur();dlg.innerHTML='<form id="tf"><label>Task name<input name="n" required></label><button class="p">Save</button></form>';dlg.showModal();$('#tf').onsubmit=e=>{e.preventDefault();n.tasks[k].push({n:e.target.elements.n.value,done:false});dlg.close();touch();save()}},
+dropTask:v=>{const [k,i]=v.split(':');ask('Remove this task?',()=>{cur().tasks[k].splice(i,1);touch();save()})},
+open:v=>{room=v;draw();scrollTo(0,0)},back:()=>{room=null;draw()},
+add:k=>{if(k!='sites'&&!D.sites.length)return alertBox('Add a site first.');form('Add',k,{},o=>D[k].push({...o,id:id()}))},
+edit:v=>{const [k,i]=v.split(':');form('Edit',k,D[k].find(x=>x.id==i),()=>touch())},
+del:v=>{const [k,i]=v.split(':');ask('Delete this record and everything under it? This cannot be undone.',()=>{let gone=[i];if(k=='sites'){const rs=D.rooms.filter(r=>r.siteId==i).map(r=>r.id);gone.push(...rs,...D.mats.filter(m=>m.siteId==i).map(m=>m.id));D.rooms=D.rooms.filter(r=>r.siteId!=i);D.mats=D.mats.filter(m=>m.siteId!=i)}
+gone.push(...D.defects.filter(d=>gone.includes(d.roomId)).map(d=>d.id));D[k]=D[k].filter(x=>x.id!=i);D.defects=D.defects.filter(d=>!gone.includes(d.roomId));for(const t of['photos','moves','logs'])D[t]=D[t].filter(x=>!gone.includes(x.ref));save()})},
+addRoom:s=>form('Add room','rooms',{level:nv.level},o=>D.rooms.push({...newRoom(s,o.no),level:String(o.level).trim()||'1'})),
+sec:k=>form('Update',k,D.rooms.find(r=>r.id==room)[k],touch),
+stage:i=>{const r=D.rooms.find(x=>x.id==room);form(STAGES[i],'stage',{...r.stages[i]},o=>{r.stages[i]=o;touch()})},
+addDef:()=>form('Add defect','defects',{reported:today()},o=>{const n=Math.max(0,...D.defects.filter(d=>d.roomId==room).map(d=>d.n))+1;D.defects.push({...o,id:id(),roomId:room,n});touch()}),
+move:i=>form('Stock movement','move',{},o=>{const m=D.mats.find(x=>x.id==i);m[o.type=='Used'?'used':'total']=+m[o.type=='Used'?'used':'total']+o.qty;D.moves.push({...o,ref:i})}),
+log:i=>form('Daily record','logs',{},o=>{D.logs=D.logs.filter(l=>!(l.ref==i&&l.date==o.date));D.logs.push({...o,ref:i})}),
+cam:v=>addPhoto(v,1),uploadPhoto:v=>addPhoto(v,0),
+company:()=>form('Company profile','co',D.co,()=>{}),
+backup:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));a.download=`marble-backup-${today()}.json`;a.click()},
+restore:()=>$('#rf').click()};
+const stack=[];let popped=false;
+function prev(){const x=stack.pop();if(!x)return;({tab,room,nv}=x);if(room&&!cur())room=null;draw();scrollTo(0,0)}
+function goBack(){if(!stack.length)return;popped=false;if(history.state){history.back();setTimeout(()=>{if(!popped)prev()},300)}else prev()}
+addEventListener('popstate',()=>{popped=true;prev()});
+for(const k of['tab','open','pick','pickSec','pickLevel']){const f=A[k];A[k]=v=>{stack.push({tab,room,nv:{...nv}});f(v);try{history.pushState(stack.length,'')}catch(e){}$('#bk').hidden=false}}
+A.back=A.up=goBack;
+let sx,sy;
+addEventListener('touchstart',e=>{const t=e.touches[0];sx=e.target.closest('nav,table,dialog,input,textarea')||t.clientX<30?null:t.clientX;sy=t.clientY},{passive:true});
+addEventListener('touchend',e=>{const t=e.changedTouches[0];if(sx!==null&&!dlg.open&&t.clientX-sx>90&&Math.abs(t.clientY-sy)<50)goBack()},{passive:true});
+document.onclick=e=>{const b=e.target.closest('[data-a]');if(b&&A[b.dataset.a]){e.preventDefault();A[b.dataset.a](b.dataset.v)}};
+document.onsubmit=e=>{if(e.target.id=='rq'){e.preventDefault();report(Object.fromEntries(new FormData(e.target)))}};
+$('#rf').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!['sites','rooms','defects','mats','moves','workers','logs','photos'].every(k=>Array.isArray(d[k]))||!d.co)throw 0;ask('Replace all current data with this backup?',()=>{D=d;room=null;save()})}catch(x){alertBox('This is not a valid backup file.')}e.target.value=''};
+load();
+</script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
+</body></html>
