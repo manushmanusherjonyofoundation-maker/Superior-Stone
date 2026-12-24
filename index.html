@@ -42,8 +42,11 @@ html,body{overflow-x:hidden;max-width:100%}.row{display:flex;justify-content:spa
 .card .wide{display:flex;justify-content:space-between;width:100%;margin:0 0 6px;padding:14px;font-size:17px}
 .card .wide.fill{background:linear-gradient(90deg,#1e7e34 var(--p),#c5221f var(--p));color:#fff;border:0}
 .three{display:flex;gap:6px}.three button{flex:1;margin:0;padding:8px 2px;font-size:13px}
-.nb-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin:6px 0 10px}
-.nb-list{display:flex;flex-direction:column;gap:6px;max-height:290px;overflow-y:auto}
+.nb-open{display:inline-flex;align-items:center;gap:6px;padding:10px 14px;font-weight:700;margin:0 6px 10px 0}
+.nb-dlg{width:min(760px,96vw);max-height:86vh;padding:16px}
+.nb-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:10px}
+.nb-actions{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.nb-list{display:flex;flex-direction:column;gap:6px;max-height:58vh;overflow-y:auto;margin-top:8px}
 .nb-row{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:7px;border:1px solid var(--l);background:var(--c);font-size:13.5px;line-height:1.35;overflow-x:auto;white-space:nowrap}
 .nb-row.pending{border-left:5px solid #d97706}
 .nb-row.done{border-left:5px solid #1e8e3e;opacity:.86}
@@ -90,21 +93,6 @@ const fill=(label,x,a,v)=>`<button class="${x.total?'fill':''} wide" style="--p:
 function buildNotebookRows(site, sec){
   const rs=D.rooms.filter(r=>r.siteId==site.id);
   const rows=[];
-  const L=levels(site.id);
-  for(const l of L){
-    const lRooms=rs.filter(r=>r.level==l);
-    const st=stat(lRooms,sec);
-    const done=st.total>0 && st.done==st.total;
-    rows.push({
-      key:'lvl:'+site.id+':'+sec+':'+l,
-      done,
-      badge:done?'✅':'⏳',
-      scope:'Level '+l,
-      summary:sec=='def'?`Defects ${st.done}/${st.total} (${lRooms.length} rooms)`:`${SEC[sec]} ${st.pct}% (${st.done}/${st.total} done, ${lRooms.length} rooms)`,
-      startDate:site.start||today(),
-      doneDate:done?today():'–'
-    });
-  }
   const sortedRooms=[...rs].sort((a,b)=>a.no.localeCompare(b.no,undefined,{numeric:true}));
   for(const r of sortedRooms){
     if(sec=='def'){
@@ -154,13 +142,35 @@ function buildNotebookRows(site, sec){
   return rows;
 }
 
-function notebookHtml(site, sec){
+function notebookBtnHtml(site, sec){
   const rows=buildNotebookRows(site,sec);
   const openCount=rows.filter(x=>!x.done).length;
-  const doneCount=rows.filter(x=>x.done).length;
-  return `<div class="card" data-s="${sec}"><h3>📓 ${SEC[sec]} Notebook — ${esc(site.name)}</h3>
-  <div class="nb-bar"><span>Pending/In progress: <b>${openCount}</b> · Completed: <b>${doneCount}</b></span>${btn('📄 Export PDF','nbPdf',sec,'p')}</div>
-  <div class="nb-list">${rows.length?rows.map(x=>`<div class="nb-row ${x.done?'done':'pending'}"><span class="nb-badge">${x.badge}</span><span class="nb-meta">${esc(x.scope)}</span><span class="nb-text">${esc(x.summary)}</span><span class="nb-dates">Date: ${esc(x.startDate)} · Done: ${esc(x.doneDate)}</span></div>`).join(''):'<p>No entries yet.</p>'}</div></div>`;
+  return `<button type="button" class="p nb-open" data-a="openNb" data-v="${sec}">📓 Open ${SEC[sec]} Notebook (${openCount} open)</button>`;
+}
+
+function openNotebook(sec, mode='all'){
+  const site=D.sites.find(x=>x.id==nv.site)||(D.sites.length==1?D.sites[0]:null);
+  if(!site)return alertBox('Add a site first.');
+  const targetSec=sec||nv.sec||'inst';
+  const allRows=buildNotebookRows(site,targetSec);
+  const openCount=allRows.filter(x=>!x.done).length;
+  const doneCount=allRows.filter(x=>x.done).length;
+  const filtered=allRows.filter(x=>mode=='done'?x.done:mode=='open'?!x.done:true);
+  const modeLabel=mode=='done'?'Completed Only':mode=='open'?'Pending / In Progress / Hold':'All Entries';
+  dlg.className='nb-dlg';
+  dlg.innerHTML=`<div class="nb-top"><div><h3 style="margin:0">📓 ${SEC[targetSec]} Notebook — ${esc(site.name)}</h3><small>Pending/In progress/Hold: <b>${openCount}</b> · Completed: <b>${doneCount}</b> · View: <b>${modeLabel}</b></small></div><button type="button" id="nbClose">Close</button></div>
+  <div class="nb-actions">
+    <button type="button" class="${mode=='all'?'p':''}" data-a="openNbMode" data-v="${targetSec}:all">All (${allRows.length})</button>
+    <button type="button" class="${mode=='open'?'p':''}" data-a="openNbMode" data-v="${targetSec}:open">⏳ Open/Hold PDF (${openCount})</button>
+    <button type="button" class="${mode=='done'?'p':''}" data-a="openNbMode" data-v="${targetSec}:done">✅ Completed PDF (${doneCount})</button>
+    <button type="button" class="p" data-a="nbPdfMode" data-v="${targetSec}:${mode}">📄 Export ${mode=='done'?'Completed':mode=='open'?'Open/Hold':'All'} PDF</button>
+  </div>
+  <input id="nbFilter" placeholder="Filter by level, room, defect or status..." style="width:100%">
+  <div class="nb-list" id="nbRows">${filtered.length?filtered.map(x=>`<div class="nb-row ${x.done?'done':'pending'}" data-q="${esc((x.scope+' '+x.summary+' '+x.startDate+' '+x.doneDate).toLowerCase())}"><span class="nb-badge">${x.badge}</span><span class="nb-meta">${esc(x.scope)}</span><span class="nb-text">${esc(x.summary)}</span><span class="nb-dates">Date: ${esc(x.startDate)} · Done: ${esc(x.doneDate)}</span></div>`).join(''):'<p>No entries in this filter.</p>'}</div>`;
+  if(!dlg.open)dlg.showModal();
+  $('#nbClose').onclick=()=>{dlg.close();dlg.className=''};
+  dlg.onclose=()=>{dlg.className=''};
+  $('#nbFilter').oninput=e=>{const q=e.target.value.trim().toLowerCase();document.querySelectorAll('#nbRows .nb-row').forEach(el=>{el.hidden=q&&!el.dataset.q.includes(q)})};
 }
 
 function drill(){
@@ -170,7 +180,7 @@ function drill(){
   if(!nv.sec)return `<h2>${esc(site.name)}</h2><div class="g">${Object.entries(SEC).map(([k,l])=>`<div class="card c-${k}">${btn(l,'pickSec',k,'p')}<br>${stat(rs,k).html}</div>`).join('')}</div>`;
   if(nv.level===undefined){
     const L=levels(site.id);
-    return `<h2>${SEC[nv.sec]||'All work'}: levels</h2>${notebookHtml(site,nv.sec)}${btn('+ Add level','addLevel',site.id,'p')}<div class="g">${L.map((l,i)=>{
+    return `<h2>${SEC[nv.sec]||'All work'}: levels</h2>${notebookBtnHtml(site,nv.sec)}${btn('+ Add level','addLevel',site.id,'p')}<div class="g">${L.map((l,i)=>{
       const x=rs.filter(r=>r.level==l);
       const n=v=>x.filter(r=>rstate(r,nv.sec)==v).length;
       return `<div class="card">${fill('Level '+esc(l),stat(x,nv.sec),'pickLevel',i)}<br>Rooms: ${n('done')} complete, ${n('prog')} in progress, ${n('hold')} on hold<br>${x.length} rooms<br>${stat(x,nv.sec).html}${btn('✏️ Edit','editLevel',i)}${x.length?'':btn('Remove level','dropLevel',i)}</div>`;
@@ -182,15 +192,55 @@ function drill(){
   }).join('')}`;
 }
 
-function notebookPdf(sec){
+function triggerPrintOrFallback(htmlContent, docTitle='Marble Site Report'){
+  if(dlg.open){dlg.className='';dlg.close()}
+  $('#rep').innerHTML=htmlContent;
+  const standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+  const runPrint=()=>{
+    try{
+      window.print();
+    }catch(e){
+      openPrintFallback(htmlContent,docTitle);
+    }
+  };
+  if(standalone){
+    setTimeout(()=>{
+      openPrintFallback(htmlContent,docTitle);
+    },180);
+    try{window.print()}catch(e){}
+  }else{
+    setTimeout(runPrint,250);
+  }
+}
+
+function openPrintFallback(htmlContent, docTitle){
+  const safeHtml=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(docTitle)}</title><style>body{font:13px/1.45 system-ui,sans-serif;margin:16px;color:#111}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}th{background:#e8f1fb}.bar{position:sticky;top:0;background:#12284b;color:#fff;padding:10px 12px;display:flex;gap:8px;align-items:center;justify-content:space-between;margin:-16px -16px 14px}button{font:inherit;padding:8px 12px;border-radius:6px;border:0;background:#fff;color:#12284b;font-weight:700;cursor:pointer}@media print{.bar{display:none}}</style></head><body><div class="bar"><span>Save as PDF via Share / Print</span><button onclick="window.print()">Print / PDF</button></div>${htmlContent}</body></html>`;
+  try{
+    const blob=new Blob([safeHtml],{type:'text/html'});
+    const url=URL.createObjectURL(blob);
+    const w=window.open(url,'_blank');
+    if(!w){
+      dlg.className='nb-dlg';
+      dlg.innerHTML=`<div class="nb-top"><h3 style="margin:0">PDF Preview (Home Screen)</h3><button type="button" id="fbClose">Close</button></div><p><small>Open in Safari for best Save as PDF support.</small></p><div style="max-height:58vh;overflow:auto;background:#fff;color:#111;padding:12px;border-radius:8px">${htmlContent}</div><div style="margin-top:10px"><button type="button" class="p" onclick="window.print()">Try Print</button></div>`;
+      dlg.showModal();
+      $('#fbClose').onclick=()=>{dlg.close();dlg.className=''};
+    }
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(e){
+    alertBox('Open this page in Safari to save as PDF.');
+  }
+}
+
+function notebookPdf(sec, mode='all'){
   const site=D.sites.find(x=>x.id==nv.site)||(D.sites.length==1?D.sites[0]:null);
   if(!site)return alertBox('Add a site first.');
   const targetSec=sec||nv.sec||'inst';
-  const rows=buildNotebookRows(site,targetSec);
-  const h=`${D.co.logo?`<img src="${D.co.logo}" height="46" alt="">`:''}<h2>${esc(D.co.name||'Marble Site Manager')}</h2><h3>${SEC[targetSec]} Notebook — ${esc(site.name)}</h3><p>Date: ${today()} · Pending/In progress first, Completed below.</p>`+
-  table(['Status','Level / Room','Work / Defect Summary','Date','Completed'],rows.map(x=>[x.done?'✅ Done':'⏳ Pending',esc(x.scope),esc(x.summary),esc(x.startDate),esc(x.doneDate)]));
-  $('#rep').innerHTML=h;
-  setTimeout(()=>print(),250);
+  const allRows=buildNotebookRows(site,targetSec);
+  const rows=allRows.filter(x=>mode=='done'?x.done:mode=='open'?!x.done:true);
+  const titleMode=mode=='done'?'Completed Only':mode=='open'?'Pending / In Progress / Hold':'All Entries';
+  const h=`${D.co.logo?`<img src="${D.co.logo}" height="46" alt="">`:''}<h2>${esc(D.co.name||'Marble Site Manager')}</h2><h3>${SEC[targetSec]} Notebook (${titleMode}) — ${esc(site.name)}</h3><p>Date: ${today()} · Rows: ${rows.length}</p>`+
+  table(['Status','Level / Room','Work / Defect Summary','Date','Completed'],rows.map(x=>[x.done?'✅ Done':'⏳ Pending/Hold',esc(x.scope),esc(x.summary),esc(x.startDate),esc(x.doneDate)]));
+  triggerPrintOrFallback(h,`${SEC[targetSec]} - ${titleMode}`);
 }
 
 function demo(){
@@ -308,8 +358,7 @@ for(const k of secs){if(k=='def'){const o=own(r);h+=`<h4>Owner defects: ${o.done
 if(all){h+='<h4>Work stages</h4>'+table(['Stage','Status','Date','Qty','Notes'],STAGES.map((n,i)=>{const x=r.stages[i]||{};return[n,x.status||'Pending',x.date||'',x.qty||'',esc(x.notes)]}));STAGES.forEach((n,i)=>ids.push([r.id,'s'+i]))}
 h+=pics(D.photos.filter(p=>inR(p.date)&&ids.some(([a,b])=>p.ref==a&&p.sec==b)))}}
 if(c=='Worker Attendance'||['Daily','Weekly','Monthly','Complete Site'].includes(c))h+='<h3>Attendance and work progress</h3>'+table(['Date','Worker','Attendance','Work'],D.logs.filter(l=>inR(l.date)&&D.workers.find(w=>w.id==l.ref)?.siteId==s.id).map(l=>[l.date,esc(D.workers.find(w=>w.id==l.ref)?.name||'Unknown'),l.att,esc(l.work)]))}
-$('#rep').innerHTML=h+`<p><b>Remarks:</b> ${esc(q.rem)}</p><br><br><table><tr><td height="70">Prepared by: ${esc(q.by)}<br><br>Signature and date:</td><td>Checked by:<br><br>Signature and date:</td></tr></table>`;
-setTimeout(print,300)}
+triggerPrintOrFallback(h+`<p><b>Remarks:</b> ${esc(q.rem)}</p><br><br><table><tr><td height=\"70\">Prepared by: ${esc(q.by)}<br><br>Signature and date:</td><td>Checked by:<br><br>Signature and date:</td></tr></table>`,`${c} Report`)}
 function addPhoto(v,cam){
   const [ref,sec]=v.split(':');
   const i=document.createElement('input');
@@ -339,7 +388,7 @@ const cur=()=>D.rooms.find(x=>x.id==room);
 const A={tab:v=>{const k={Installation:'inst',Apartment:'vp',Defects:'def'}[v];tab=v;nv=k?{sec:k}:{};room=null;draw()},
 pick:v=>{nv.site=v;draw()},pickSec:v=>{nv.sec=v;draw()},
 pickLevel:i=>{const sid=nv.site||D.sites[0].id;nv.level=levels(sid)[i];draw()},
-nbPdf:sec=>notebookPdf(sec),
+openNb:sec=>openNotebook(sec,'all'),openNbMode:v=>{const [s,m]=v.split(':');openNotebook(s,m)},nbPdf:sec=>notebookPdf(sec,'all'),nbPdfMode:v=>{const [s,m]=v.split(':');notebookPdf(s,m)},
 up:()=>{if(nv.level!==undefined)delete nv.level;else if(nv.sec)delete nv.sec;else delete nv.site;draw()},
 mark:v=>{const [k,i,x]=v.split(':'),t=cur().tasks[k][i],set=(s,why)=>{t.s=s;t.why=why;touch();save()};
 if(t.s==x)return set('','');if(x!='hold')return set(x,'');
