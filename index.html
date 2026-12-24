@@ -42,6 +42,15 @@ html,body{overflow-x:hidden;max-width:100%}.row{display:flex;justify-content:spa
 .card .wide{display:flex;justify-content:space-between;width:100%;margin:0 0 6px;padding:14px;font-size:17px}
 .card .wide.fill{background:linear-gradient(90deg,#1e7e34 var(--p),#c5221f var(--p));color:#fff;border:0}
 .three{display:flex;gap:6px}.three button{flex:1;margin:0;padding:8px 2px;font-size:13px}
+.nb-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin:6px 0 10px}
+.nb-list{display:flex;flex-direction:column;gap:6px;max-height:290px;overflow-y:auto}
+.nb-row{display:flex;align-items:center;gap:8px;padding:9px 11px;border-radius:7px;border:1px solid var(--l);background:var(--c);font-size:13.5px;line-height:1.35;overflow-x:auto;white-space:nowrap}
+.nb-row.pending{border-left:5px solid #d97706}
+.nb-row.done{border-left:5px solid #1e8e3e;opacity:.86}
+.nb-badge{font-weight:700;flex-shrink:0}
+.nb-meta{color:var(--b);font-size:12px;flex-shrink:0}
+.nb-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.nb-dates{font-size:12px;opacity:.85;flex-shrink:0}
 </style></head><body>
 <header></header><nav></nav><main></main><dialog></dialog><button id="bk" data-a="back" hidden>← Back</button><footer></footer><div id="rep"></div>
 <input type="file" id="rf" accept=".json" hidden>
@@ -75,17 +84,142 @@ function sync(){SEC.inst=mn('Installation');SEC.vp=mn('Apartment','Apartment (VP
 for(const k of['inst','vp']){const t=r.tasks[k];t.forEach(x=>{x.id=x.id||id();x.s=x.s??(x.done?'done':'');x.done=x.s=='done'});const d=t.filter(x=>x.done).length;r[k].pct=t.length?Math.round(d/t.length*100):0;r[k].status=!d&&!t.some(x=>x.s=='prog')?'Pending':d==t.length?'Complete':'In Progress'}}}
 function stat(rs,k){let total=0,done=0,prog=0,hold=0;for(const r of rs)for(const c of k=='all'?['inst','vp','def']:[k]){if(c=='def'){const o=own(r);total+=o.total;done+=o.done;prog+=o.list.filter(x=>x.status=='In Progress').length;hold+=o.list.filter(x=>x.status=='On Hold').length}else{const t=r.tasks[c];total+=t.length;done+=t.filter(x=>x.done).length;prog+=t.filter(x=>x.s=='prog').length;hold+=t.filter(x=>x.s=='hold').length}}const pct=total?Math.round(done/total*100):0;return{total,done,left:total-done,pct,html:`Total ${total}, completed ${done}, remaining ${total-done}<br>In progress ${prog}, on hold ${hold}, ${total?pct+'%':'–'}${bar(pct)}`}}
 const taskBox=(r,k)=>`<p><b>${r[k].status}</b><br>${stat([r],k).html}</p>${r.tasks[k].map((t,i)=>`<div class="card"><b>${i+1}. ${esc(t.n)}</b> ${btn('✏️ Edit','renameTask',k+':'+i)}<br>${TS[t.s]||'⬜ Not started'}${t.why?': '+esc(t.why):''}<br>${Object.entries(TS).map(([v,l])=>btn(l,'mark',k+':'+i+':'+v,t.s==v?'p':'')).join('')}<br>${gallery(r.id,'t-'+k+'-'+t.id)} ${btn('Remove task','dropTask',k+':'+i)}</div>`).join('')}${btn('Add task','addTask',k)}`;
-const tone=x=>!x.total?'':x.done==x.total?'ok':'no';
 const rstate=(r,k)=>{const x=stat([r],k);return x.total&&x.done==x.total?'done':r.mark?.[k]||''};
 const fill=(label,x,a,v)=>`<button class="${x.total?'fill':''} wide" style="--p:${x.pct}%" data-a="${a}" data-v="${v}"><b>${label}</b><span>${x.total?x.pct+'%':'–'} ›</span></button>`;
-function drill(){const site=D.sites.find(x=>x.id==nv.site)||(D.sites.length==1?D.sites[0]:null);
-if(!site)return '<h2>Choose a site</h2>'+D.sites.map(x=>`<div class="card">${btn(esc(x.name),'pick',x.id,'p')}</div>`).join('');
-const rs=D.rooms.filter(r=>r.siteId==site.id),back='';
-if(!nv.sec)return `${back}<h2>${esc(site.name)}</h2><div class="g">${Object.entries(SEC).map(([k,l])=>`<div class="card c-${k}">${btn(l,'pickSec',k,'p')}<br>${stat(rs,k).html}</div>`).join('')}</div>`;
-if(nv.level===undefined){const L=levels(site.id);return `${back}<h2>${SEC[nv.sec]||'All work'}: levels</h2>${btn('+ Add level','addLevel',site.id,'p')}<div class="g">${L.map((l,i)=>{const x=rs.filter(r=>r.level==l);const n=v=>x.filter(r=>rstate(r,nv.sec)==v).length;return `<div class="card">${fill('Level '+esc(l),stat(x,nv.sec),'pickLevel',i)}<br>Rooms: ${n('done')} complete, ${n('prog')} in progress, ${n('hold')} on hold<br>${x.length} rooms<br>${stat(x,nv.sec).html}${btn('✏️ Edit','editLevel',i)}${x.length?'':btn('Remove level','dropLevel',i)}</div>`}).join('')}</div>`}
-return `${back}<h2>${SEC[nv.sec]||'All work'}: level ${esc(nv.level)}</h2>${btn('Add room','addRoom',site.id)}${rs.filter(r=>r.level==nv.level).sort((a,b)=>a.no.localeCompare(b.no,undefined,{numeric:true})).map(r=>{const x=stat([r],nv.sec);const st=rstate(r,nv.sec);return `<div class="card">${fill('Room '+esc(r.no),x,'open',r.id)}<div class="three">${[['hold','On hold','#c5221f'],['prog','In progress','#b06000'],['done','Complete','#1e7e34']].map(([v,l,c])=>`<button data-a="setRoom" data-v="${r.id}:${v}" style="${st==v?'background:'+c+';color:#fff;border-color:'+c:''}">${st==v?'✓ ':''}${l}</button>`).join('')}</div></div>`}).join('')}`}
-function demo(){const d={co:{name:'Your Marble Company'},sites:[{id:'s1',name:'Demo: Harbour Residences',addr:'12 Sample Road',client:'Demo Client'}],rooms:[newRoom('s1','A-01-01'),newRoom('s1','A-01-02')],defects:[],mats:[{id:'m1',siteId:'s1',name:'Carrara White',cat:'Floor Marble',total:800,used:320,unit:'sq ft'}],moves:[],workers:[{id:'w1',name:'Demo Worker',role:'Installer',team:'A',siteId:'s1'}],logs:[],photos:[]};
-Object.assign(d.rooms[0].inst,{status:'In Progress',pct:60,marble:'Carrara White',qty:220,unit:'sq ft'});d.defects.push({id:'d1',roomId:d.rooms[0].id,n:1,desc:'Hairline chip',loc:'Kitchen top',status:'Pending',reported:today()});return d}
+
+function buildNotebookRows(site, sec){
+  const rs=D.rooms.filter(r=>r.siteId==site.id);
+  const rows=[];
+  const L=levels(site.id);
+  for(const l of L){
+    const lRooms=rs.filter(r=>r.level==l);
+    const st=stat(lRooms,sec);
+    const done=st.total>0 && st.done==st.total;
+    rows.push({
+      key:'lvl:'+site.id+':'+sec+':'+l,
+      done,
+      badge:done?'✅':'⏳',
+      scope:'Level '+l,
+      summary:sec=='def'?`Defects ${st.done}/${st.total} (${lRooms.length} rooms)`:`${SEC[sec]} ${st.pct}% (${st.done}/${st.total} done, ${lRooms.length} rooms)`,
+      startDate:site.start||today(),
+      doneDate:done?today():'–'
+    });
+  }
+  const sortedRooms=[...rs].sort((a,b)=>a.no.localeCompare(b.no,undefined,{numeric:true}));
+  for(const r of sortedRooms){
+    if(sec=='def'){
+      const o=own(r);
+      if(o.list.length){
+        for(const d of o.list){
+          const done=d.status=='Complete';
+          rows.push({
+            key:'def:'+d.id,
+            done,
+            badge:done?'✅':'⏳',
+            scope:`L${r.level} · Room ${r.no} · #${d.n}`,
+            summary:`${d.desc||'Defect'}${d.loc?' ('+d.loc+')':''} — ${d.status}`,
+            startDate:d.reported||'–',
+            doneDate:done?(d.done||today()):'–'
+          });
+        }
+      }else if(o.total>0){
+        const done=o.done>=o.total;
+        rows.push({
+          key:'own:'+r.id,
+          done,
+          badge:done?'✅':'⏳',
+          scope:`L${r.level} · Room ${r.no}`,
+          summary:`Batch defects ${o.done}/${o.total}`,
+          startDate:today(),
+          doneDate:done?today():'–'
+        });
+      }
+    }else{
+      const st=stat([r],sec);
+      const done=(st.total>0 && st.done==st.total) || rstate(r,sec)=='done';
+      const infoObj=r[sec]||{};
+      const workTxt=infoObj.work || infoObj.marble || r.tasks[sec]?.filter(t=>t.s=='prog').map(t=>t.n).join(', ') || `${SEC[sec]} (${st.done}/${st.total})`;
+      rows.push({
+        key:sec+':'+r.id,
+        done,
+        badge:done?'✅':'⏳',
+        scope:`L${r.level} · Room ${r.no}`,
+        summary:`${workTxt} — ${done?'Complete':(infoObj.status||'In Progress')}`,
+        startDate:infoObj.start||infoObj.date||'–',
+        doneDate:done?(infoObj.end||today()):'–'
+      });
+    }
+  }
+  rows.sort((a,b)=>(a.done===b.done)?a.scope.localeCompare(b.scope,undefined,{numeric:true}):(a.done?1:-1));
+  return rows;
+}
+
+function notebookHtml(site, sec){
+  const rows=buildNotebookRows(site,sec);
+  const openCount=rows.filter(x=>!x.done).length;
+  const doneCount=rows.filter(x=>x.done).length;
+  return `<div class="card" data-s="${sec}"><h3>📓 ${SEC[sec]} Notebook — ${esc(site.name)}</h3>
+  <div class="nb-bar"><span>Pending/In progress: <b>${openCount}</b> · Completed: <b>${doneCount}</b></span>${btn('📄 Export PDF','nbPdf',sec,'p')}</div>
+  <div class="nb-list">${rows.length?rows.map(x=>`<div class="nb-row ${x.done?'done':'pending'}"><span class="nb-badge">${x.badge}</span><span class="nb-meta">${esc(x.scope)}</span><span class="nb-text">${esc(x.summary)}</span><span class="nb-dates">Date: ${esc(x.startDate)} · Done: ${esc(x.doneDate)}</span></div>`).join(''):'<p>No entries yet.</p>'}</div></div>`;
+}
+
+function drill(){
+  const site=D.sites.find(x=>x.id==nv.site)||(D.sites.length==1?D.sites[0]:null);
+  if(!site)return '<h2>Choose a site</h2>'+D.sites.map(x=>`<div class="card">${btn(esc(x.name),'pick',x.id,'p')}</div>`).join('');
+  const rs=D.rooms.filter(r=>r.siteId==site.id);
+  if(!nv.sec)return `<h2>${esc(site.name)}</h2><div class="g">${Object.entries(SEC).map(([k,l])=>`<div class="card c-${k}">${btn(l,'pickSec',k,'p')}<br>${stat(rs,k).html}</div>`).join('')}</div>`;
+  if(nv.level===undefined){
+    const L=levels(site.id);
+    return `<h2>${SEC[nv.sec]||'All work'}: levels</h2>${notebookHtml(site,nv.sec)}${btn('+ Add level','addLevel',site.id,'p')}<div class="g">${L.map((l,i)=>{
+      const x=rs.filter(r=>r.level==l);
+      const n=v=>x.filter(r=>rstate(r,nv.sec)==v).length;
+      return `<div class="card">${fill('Level '+esc(l),stat(x,nv.sec),'pickLevel',i)}<br>Rooms: ${n('done')} complete, ${n('prog')} in progress, ${n('hold')} on hold<br>${x.length} rooms<br>${stat(x,nv.sec).html}${btn('✏️ Edit','editLevel',i)}${x.length?'':btn('Remove level','dropLevel',i)}</div>`;
+    }).join('')}</div>`;
+  }
+  return `<h2>${SEC[nv.sec]||'All work'}: level ${esc(nv.level)}</h2>${btn('Add room','addRoom',site.id)}${rs.filter(r=>r.level==nv.level).sort((a,b)=>a.no.localeCompare(b.no,undefined,{numeric:true})).map(r=>{
+    const x=stat([r],nv.sec);const st=rstate(r,nv.sec);
+    return `<div class="card">${fill('Room '+esc(r.no),x,'open',r.id)}<div class="three">${[['hold','On hold','#c5221f'],['prog','In progress','#b06000'],['done','Complete','#1e7e34']].map(([v,l,c])=>`<button type="button" data-a="setRoom" data-v="${r.id}:${v}" style="${st==v?'background:'+c+';color:#fff;border-color:'+c:''}">${st==v?'✓ ':''}${l}</button>`).join('')}</div></div>`;
+  }).join('')}`;
+}
+
+function notebookPdf(sec){
+  const site=D.sites.find(x=>x.id==nv.site)||(D.sites.length==1?D.sites[0]:null);
+  if(!site)return alertBox('Add a site first.');
+  const targetSec=sec||nv.sec||'inst';
+  const rows=buildNotebookRows(site,targetSec);
+  const h=`${D.co.logo?`<img src="${D.co.logo}" height="46" alt="">`:''}<h2>${esc(D.co.name||'Marble Site Manager')}</h2><h3>${SEC[targetSec]} Notebook — ${esc(site.name)}</h3><p>Date: ${today()} · Pending/In progress first, Completed below.</p>`+
+  table(['Status','Level / Room','Work / Defect Summary','Date','Completed'],rows.map(x=>[x.done?'✅ Done':'⏳ Pending',esc(x.scope),esc(x.summary),esc(x.startDate),esc(x.doneDate)]));
+  $('#rep').innerHTML=h;
+  setTimeout(()=>print(),250);
+}
+
+function demo(){
+  const d={
+    co:{name:'Your Marble Company'},
+    sites:[{id:'s1',name:'Demo: Harbour Residences',addr:'12 Sample Road',client:'Demo Client',start:today(),levels:['14','16']}],
+    rooms:[newRoom('s1','14-01'),newRoom('s1','14-02'),newRoom('s1','16-01')],
+    defects:[],
+    mats:[{id:'m1',siteId:'s1',name:'Carrara White',cat:'Floor Marble',total:800,used:320,unit:'sq ft'}],
+    moves:[],
+    workers:[{id:'w1',name:'Demo Worker',role:'Installer',team:'A',siteId:'s1'}],
+    logs:[],
+    photos:[]
+  };
+  d.rooms[0].inst={status:'In Progress',pct:40,marble:'Carrara White',qty:220,unit:'sq ft',start:today()};
+  d.rooms[0].tasks={
+    inst:[{id:'t1',n:'Floor marble',s:'prog',done:false},{id:'t2',n:'Wall marble',s:'',done:false}],
+    vp:[{id:'t3',n:'Floor marble',s:'done',done:true}]
+  };
+  d.rooms[2].tasks={
+    inst:[{id:'t4',n:'Floor marble',s:'done',done:true},{id:'t5',n:'Wall marble',s:'done',done:true}],
+    vp:[{id:'t6',n:'Floor marble',s:'done',done:true}]
+  };
+  d.defects.push(
+    {id:'d1',roomId:d.rooms[0].id,n:1,desc:'Hairline chip',loc:'Kitchen top',status:'Pending',reported:today(),done:''},
+    {id:'d2',roomId:d.rooms[2].id,n:1,desc:'Edge polish',loc:'Vanity top',status:'Complete',reported:today(),done:today()}
+  );
+  return d;
+}
 let D,db,tab='Dashboard',room=null,warn='';
 F.photos=F.photo;
 async function load(){try{db=await new Promise((ok,no)=>{const r=indexedDB.open('msm',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>ok(r.result);r.onerror=no});
@@ -205,6 +339,7 @@ const cur=()=>D.rooms.find(x=>x.id==room);
 const A={tab:v=>{const k={Installation:'inst',Apartment:'vp',Defects:'def'}[v];tab=v;nv=k?{sec:k}:{};room=null;draw()},
 pick:v=>{nv.site=v;draw()},pickSec:v=>{nv.sec=v;draw()},
 pickLevel:i=>{const sid=nv.site||D.sites[0].id;nv.level=levels(sid)[i];draw()},
+nbPdf:sec=>notebookPdf(sec),
 up:()=>{if(nv.level!==undefined)delete nv.level;else if(nv.sec)delete nv.sec;else delete nv.site;draw()},
 mark:v=>{const [k,i,x]=v.split(':'),t=cur().tasks[k][i],set=(s,why)=>{t.s=s;t.why=why;touch();save()};
 if(t.s==x)return set('','');if(x!='hold')return set(x,'');
