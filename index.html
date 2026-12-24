@@ -101,19 +101,27 @@ const fill=(label,x,a,v)=>`<button class="${x.total?'fill':''} wide" style="--p:
 function buildNotebookRows(site, sec){
   const rs=D.rooms.filter(r=>r.siteId==site.id);
   const rows=[];
-  const sortedRooms=[...rs].sort((a,b)=>a.no.localeCompare(b.no,undefined,{numeric:true}));
+  const sortedRooms=[...rs].sort((a,b)=>String(a.level||'1').localeCompare(String(b.level||'1'),undefined,{numeric:true})||String(a.no||'').localeCompare(String(b.no||''),undefined,{numeric:true}));
   for(const r of sortedRooms){
+    const lvl=String(r.level||'1').trim()||'1';
+    const lvlLabel=`Level ${lvl}`;
+    const roomLabel=`Room ${r.no}`;
     if(sec=='def'){
       const o=own(r);
       if(o.list.length){
         for(const d of o.list){
           const done=d.status=='Complete';
+          const statusLabel=done?'Complete':(d.status||'Pending');
           rows.push({
             key:'def:'+d.id,
             done,
+            levelNum:lvl,
+            levelLabel,
+            roomLabel,
             badge:done?'✅':'⏳',
-            scope:`L${r.level} · Room ${r.no} · #${d.n}`,
-            summary:`${d.desc||'Defect'}${d.loc?' ('+d.loc+')':''} — ${d.status}`,
+            statusLabel,
+            scope:`L${lvl} · Room ${r.no} · #${d.n}`,
+            summary:`#${d.n} — ${d.desc||'Defect'}${d.loc?' ('+d.loc+')':''}`,
             startDate:d.reported||'–',
             doneDate:done?(d.done||today()):'–'
           });
@@ -123,30 +131,40 @@ function buildNotebookRows(site, sec){
         rows.push({
           key:'own:'+r.id,
           done,
+          levelNum:lvl,
+          levelLabel,
+          roomLabel,
           badge:done?'✅':'⏳',
-          scope:`L${r.level} · Room ${r.no}`,
-          summary:`Batch defects ${o.done}/${o.total}`,
+          statusLabel:done?'Complete':'In Progress',
+          scope:`L${lvl} · Room ${r.no}`,
+          summary:`Batch defects (${o.done}/${o.total})`,
           startDate:today(),
           doneDate:done?today():'–'
         });
       }
     }else{
       const st=stat([r],sec);
-      const done=(st.total>0 && st.done==st.total) || rstate(r,sec)=='done';
+      const stateMark=rstate(r,sec);
+      const done=(st.total>0 && st.done==st.total) || stateMark=='done';
+      const statusLabel=done?'Complete':(stateMark=='hold'?'On Hold':(stateMark=='prog'?'In Progress':(r[sec]?.status||'Pending')));
       const infoObj=r[sec]||{};
       const workTxt=infoObj.work || infoObj.marble || r.tasks[sec]?.filter(t=>t.s=='prog').map(t=>t.n).join(', ') || `${SEC[sec]} (${st.done}/${st.total})`;
       rows.push({
         key:sec+':'+r.id,
         done,
+        levelNum:lvl,
+        levelLabel,
+        roomLabel,
         badge:done?'✅':'⏳',
-        scope:`L${r.level} · Room ${r.no}`,
-        summary:`${workTxt} — ${done?'Complete':(infoObj.status||'In Progress')}`,
+        statusLabel,
+        scope:`L${lvl} · Room ${r.no}`,
+        summary:workTxt,
         startDate:infoObj.start||infoObj.date||'–',
         doneDate:done?(infoObj.end||today()):'–'
       });
     }
   }
-  rows.sort((a,b)=>(a.done===b.done)?a.scope.localeCompare(b.scope,undefined,{numeric:true}):(a.done?1:-1));
+  rows.sort((a,b)=>(a.done===b.done)?(a.levelNum.localeCompare(b.levelNum,undefined,{numeric:true})||a.roomLabel.localeCompare(b.roomLabel,undefined,{numeric:true})):(a.done?1:-1));
   return rows;
 }
 
@@ -244,10 +262,21 @@ function notebookPdf(sec, mode='all'){
   if(!site)return alertBox('Add a site first.');
   const targetSec=sec||nv.sec||'inst';
   const allRows=buildNotebookRows(site,targetSec);
-  const rows=allRows.filter(x=>mode=='done'?x.done:mode=='open'?!x.done:true);
+  const rows=allRows.filter(x=>mode=='done'?x.done:mode=='open'?!x.done:true).sort((a,b)=>a.levelNum.localeCompare(b.levelNum,undefined,{numeric:true})||a.roomLabel.localeCompare(b.roomLabel,undefined,{numeric:true}));
   const titleMode=mode=='done'?'Completed Only':mode=='open'?'Pending / In Progress / Hold':'All Entries';
-  const h=`${D.co.logo?`<img src="${D.co.logo}" height="46" alt="">`:''}<h2>${esc(D.co.name||'Marble Site Manager')}</h2><h3>${SEC[targetSec]} Notebook (${titleMode}) — ${esc(site.name)}</h3><p>Date: ${today()} · Rows: ${rows.length}</p>`+
-  table(['Status','Level / Room','Work / Defect Summary','Date','Completed'],rows.map(x=>[x.done?'✅ Done':'⏳ Pending/Hold',esc(x.scope),esc(x.summary),esc(x.startDate),esc(x.doneDate)]));
+  const openN=rows.filter(x=>!x.done).length;
+  const doneN=rows.filter(x=>x.done).length;
+  const grouped=new Map();
+  for(const x of rows){
+    if(!grouped.has(x.levelLabel))grouped.set(x.levelLabel,[]);
+    grouped.get(x.levelLabel).push(x);
+  }
+  let body='';
+  for(const [lvlTitle,list] of grouped.entries()){
+    body+=`<h4 style="margin:14px 0 6px;padding:6px 10px;background:#e8f1fb;border-left:4px solid #12284b">${esc(lvlTitle)} (${list.length} item${list.length==1?'':'s'})</h4>`+
+      table(['Level','Room','Work / Defect','Status','Date','Completed'],list.map(x=>[esc(x.levelLabel),esc(x.roomLabel),esc(x.summary),`${x.badge} ${esc(x.statusLabel)}`,esc(x.startDate),esc(x.doneDate)]));
+  }
+  const h=`<div style="border-bottom:2px solid #12284b;padding-bottom:8px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:12px"><div>${D.co.logo?`<img src="${D.co.logo}" height="42" alt="" style="vertical-align:middle;margin-right:8px">`:''}<strong style="font-size:18px;color:#12284b">${esc(D.co.name||'Marble Site Manager')}</strong><div style="font-size:12px;color:#444">${esc(site.name)} · ${SEC[targetSec]} Notebook (${titleMode})</div></div><div style="text-align:right;font-size:12px"><div>Date: <b>${today()}</b></div><div>Total: <b>${rows.length}</b> · Open/Hold: <b>${openN}</b> · Done: <b>${doneN}</b></div></div></div>`+(body||'<p>No records yet.</p>');
   triggerPrintOrFallback(h,`${SEC[targetSec]} - ${titleMode}`);
 }
 
@@ -429,7 +458,7 @@ let h=`${D.co.logo?`<img src="${D.co.logo}" height="50" alt="">`:''}<h2>${esc(D.
 const all=['Complete Site','Individual Room','Daily','Weekly','Monthly'].includes(c);
 if(c=='Material Usage')h+=table(['Item','Total','Used','Remaining','Unit','Used in period'],D.mats.filter(m=>m.siteId==s.id).map(m=>[esc(m.name),m.total,m.used,m.total-m.used,m.unit,D.moves.filter(x=>x.ref==m.id&&x.type=='Used'&&inR(x.date)).reduce((a,x)=>a+x.qty,0)]));
 else{if(c!='Worker Attendance'){const O=R.map(own),n=k=>O.reduce((a,o)=>a+o[k],0);h+=`<p>Overall ${avg(R.map(rpct))}%. Defects: ${n('total')} total, ${n('done')} completed, ${n('left')} remaining.</p>`;
-for(const r of R){h+=`<h3>Room ${esc(r.no)}</h3>`;const secs=all?['inst','vp','def']:[{Installation:'inst','VP Unit':'vp','Owner Defects':'def'}[c]],ids=[];
+for(const r of R){h+=`<h3>Level ${esc(r.level||'1')} · Room ${esc(r.no)}</h3>`;const secs=all?['inst','vp','def']:[{Installation:'inst','VP Unit':'vp','Owner Defects':'def'}[c]],ids=[];
 for(const k of secs){if(k=='def'){const o=own(r);h+=`<h4>Owner defects: ${o.done} of ${o.total} completed, ${o.left} remaining</h4>`+table(['No.','Description','Location','Status','Reported','Completed'],o.list.map(d=>[d.n,esc(d.desc),esc(d.loc),d.status,d.reported,d.done]));ids.push(...o.list.map(d=>[d.id,'def']))}else{h+=`<h4>${SEC[k]}: ${r[k].status}, ${r[k].pct}%</h4>`+table(['Task','Status','Reason'],r.tasks[k].map(t=>[esc(t.n),TS[t.s]||'Not started',esc(t.why)]))+info(k,r[k]);ids.push([r.id,k],...r.tasks[k].map(t=>[r.id,'t-'+k+'-'+t.id]))}}
 if(all){h+='<h4>Work stages</h4>'+table(['Stage','Status','Date','Qty','Notes'],STAGES.map((n,i)=>{const x=r.stages[i]||{};return[n,x.status||'Pending',x.date||'',x.qty||'',esc(x.notes)]}));STAGES.forEach((n,i)=>ids.push([r.id,'s'+i]))}
 h+=pics(D.photos.filter(p=>inR(p.date)&&ids.some(([a,b])=>p.ref==a&&p.sec==b)))}}
