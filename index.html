@@ -30,11 +30,11 @@ header{background:linear-gradient(90deg,#12284b,#5b3fa8,#0f7c74)}
 .g>.card:nth-child(6n+1){--a:#1d63c4}.g>.card:nth-child(6n+2){--a:#0f7c74}.g>.card:nth-child(6n+3){--a:#6d45b8}.g>.card:nth-child(6n+4){--a:#b4530f}.g>.card:nth-child(6n+5){--a:#2e7d32}.g>.card:nth-child(6n){--a:#b8326a}
 .g>.card.c-inst{--a:#1d63c4}.g>.card.c-vp{--a:#0f7c74}.g>.card.c-def{--a:#b4530f}
 .k .card{background:color-mix(in srgb,var(--a) 12%,var(--c))}.k b{color:var(--a)}
-body{padding-bottom:110px}
-footer{position:fixed;bottom:0;left:0;right:0;background:#12284b;color:#fff;padding:8px 12px calc(8px + env(safe-area-inset-bottom));font-size:13px}
+body{padding-bottom:130px}
+footer{position:fixed;bottom:0;left:0;right:0;background:#12284b;color:#fff;padding:10px 12px calc(16px + env(safe-area-inset-bottom));font-size:13px;z-index:2}
 footer div{display:flex;gap:8px;max-width:1000px;margin:auto}footer span{flex:1}footer progress{display:block}
 @media print{footer{display:none}body{padding:0}}
-#bk{position:fixed;right:12px;bottom:calc(120px + env(safe-area-inset-bottom));background:#12284b;color:#fff;border:2px solid #fff;border-radius:24px;padding:12px 18px;z-index:5}#bk[hidden]{display:none}@media print{#bk{display:none}}
+#bk{position:fixed;right:12px;bottom:calc(126px + env(safe-area-inset-bottom));background:#12284b;color:#fff;border:2px solid #fff;border-radius:24px;padding:12px 18px;z-index:5}#bk[hidden]{display:none}@media print{#bk{display:none}}
 html,body{overflow-x:hidden;max-width:100%}.row{display:flex;justify-content:space-between;width:100%;margin:0 0 6px;padding:14px;border-left:5px solid #2f6fbf}
 .tk{font-size:22px;margin:0 0 6px;min-width:56px}.row{flex:1}
 .g>.card.ok,.row.ok{--a:#1e8e3e;border:2px solid #1e8e3e;border-left-width:8px;background:color-mix(in srgb,#1e8e3e 28%,var(--c))}
@@ -92,8 +92,8 @@ async function load(){try{db=await new Promise((ok,no)=>{const r=indexedDB.open(
 D=await new Promise((ok,no)=>{const r=db.transaction('k').objectStore('k').get('d');r.onsuccess=()=>ok(r.result);r.onerror=no})}catch(e){db=null;warn='Saving is unavailable in this viewer. Download the file and open it in a browser.'}D=D||demo();sync();draw()}
 function save(){sync();if(db){try{const t=db.transaction('k','readwrite');t.objectStore('k').put(D,'d');t.onabort=()=>alertBox('Save failed. Storage may be full; export a backup.')}catch(e){alertBox('Save failed. Export a backup.')}}draw()}
 const dlg=$('dialog');
-function alertBox(m){dlg.innerHTML=`<p>${esc(m)}</p><button onclick="this.closest('dialog').close()">Close</button>`;dlg.open||dlg.showModal()}
-function ask(m,fn){dlg.innerHTML=`<p>${esc(m)}</p><button id="y" class="p">Confirm</button><button id="x">Cancel</button>`;dlg.showModal();$('#y').onclick=()=>{dlg.close();fn()};$('#x').onclick=()=>dlg.close()}
+function alertBox(m){dlg.innerHTML=`<p>${esc(m)}</p><button type="button" onclick="this.closest('dialog').close()">Close</button>`;dlg.open||dlg.showModal()}
+function ask(m,fn){dlg.innerHTML=`<p>${esc(m)}</p><button type="button" id="y" class="p">Confirm</button><button type="button" id="x">Cancel</button>`;dlg.showModal();$('#y').onclick=()=>{dlg.close();fn()};$('#x').onclick=()=>dlg.close()}
 const opts=(a,v)=>a.map(o=>{const [k,l]=Array.isArray(o)?o:[o,o];return `<option value="${esc(k)}" ${k==v?'selected':''}>${esc(l)}</option>`}).join('');
 const siteOpts=()=>D.sites.map(s=>[s.id,s.name]);
 function form(title,key,o,done){dlg.innerHTML=`<form><h3>${title}</h3>${F[key].map(([k,l,t='text'])=>{const v=o[k]??'';let c;
@@ -101,16 +101,46 @@ if(Array.isArray(t)||t=='site')c=`<select name="${k}">${opts(t=='site'?siteOpts(
 dlg.showModal();$('#x').onclick=()=>dlg.close();
 $('form').onsubmit=async e=>{e.preventDefault();for(const [k,,t] of F[key]){const el=e.target.elements[k];if(t=='file'){if(el.files[0])o[k]=await shrink(el.files[0])}else o[k]=t=='number'?Math.max(0,+el.value):el.value}
 if('pct'in o){o.pct=Math.min(100,o.pct);if(o.status=='Complete')o.pct=100}dlg.close();done(o);save()}}
-async function shrink(f){const i=await createImageBitmap(f),s=Math.min(1,1000/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.75)}
+async function shrink(f){
+  try{
+    const i=await createImageBitmap(f);
+    const s=Math.min(1,1000/Math.max(i.width,i.height));
+    const c=document.createElement('canvas');
+    c.width=Math.max(1,Math.round(i.width*s));
+    c.height=Math.max(1,Math.round(i.height*s));
+    c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+    if(i.close)i.close();
+    return c.toDataURL('image/jpeg',.75);
+  }catch(e){
+    return new Promise((ok,no)=>{
+      const reader=new FileReader();
+      reader.onload=()=>{
+        const img=new Image();
+        img.onload=()=>{
+          const s=Math.min(1,1000/Math.max(img.width,img.height));
+          const c=document.createElement('canvas');
+          c.width=Math.max(1,Math.round(img.width*s));
+          c.height=Math.max(1,Math.round(img.height*s));
+          c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+          ok(c.toDataURL('image/jpeg',.75));
+        };
+        img.onerror=no;
+        img.src=reader.result;
+      };
+      reader.onerror=no;
+      reader.readAsDataURL(f);
+    });
+  }
+}
 function own(r){const l=D.defects.filter(d=>d.roomId==r.id),total=l.length+ +r.own.batchTotal,done=l.filter(d=>d.status=='Complete').length+Math.min(r.own.batchDone,r.own.batchTotal);return{list:l,total,done,left:total-done,pct:total?Math.round(done/total*100):null}}
 const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):0;
 const rpct=r=>avg([+r.inst.pct,+r.vp.pct,own(r).pct].filter(v=>v!==null));
 const sname=i=>D.sites.find(s=>s.id==i)?.name||'';
-const btn=(l,a,v='',c='')=>`<button class="${c}" data-a="${a}" data-v="${v}">${l}</button>`;
+const btn=(l,a,v='',c='')=>`<button type="button" class="${c}" data-a="${a}" data-v="${v}">${l}</button>`;
 const bar=p=>`<progress max="100" value="${p}"></progress>`;
 const table=(h,rows)=>rows.length?`<div style="overflow-x:auto"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</table></div>`:'<p>No records yet.</p>';
-const pics=(list,edit)=>`<div class="ph">${[...list].sort((a,b)=>(a.cat>b.cat)-(a.cat<b.cat)).map(p=>`<figure><img src="${p.src}" alt="${esc(p.desc)}"><b>${p.cat}</b> ${p.date}<br>${esc(p.room)} ${esc(p.desc)}${edit?'<br>'+btn('Edit','edit','photos:'+p.id)+btn('Delete','del','photos:'+p.id):''}</figure>`).join('')}</div>`;
-const gallery=(ref,sec)=>pics(D.photos.filter(p=>p.ref==ref&&p.sec==sec),1)+btn('Take photo','cam',ref+':'+sec)+btn('Upload photos','up',ref+':'+sec);
+const pics=(list,edit)=>`<div class="ph">${[...list].filter(p=>p&&p.src).sort((a,b)=>(a.cat>b.cat)-(a.cat<b.cat)).map(p=>`<figure><img src="${p.src}" alt="${esc(p.desc)}"><b>${p.cat}</b> ${p.date}<br>${esc(p.room)} ${esc(p.desc)}${edit?'<br>'+btn('Edit','edit','photos:'+p.id)+btn('Delete','del','photos:'+p.id):''}</figure>`).join('')}</div>`;
+const gallery=(ref,sec)=>pics(D.photos.filter(p=>p.ref==ref&&p.sec==sec),1)+btn('Take photo','cam',ref+':'+sec)+btn('Upload photos','uploadPhoto',ref+':'+sec);
 const roomCard=r=>{const o=own(r);return `<div class="card"><h3>Room ${esc(r.no)}</h3>${esc(sname(r.siteId))}<br>Installation ${r.inst.pct}%, VP ${r.vp.pct}%, defects ${o.done}/${o.total}${bar(rpct(r))}${btn('Open','open',r.id,'p')}${btn('Delete','del','rooms:'+r.id)}</div>`};
 const info=(key,o)=>table(['Item','Detail'],F[key].filter(f=>o[f[0]]!==undefined&&o[f[0]]!=='').map(([k,l])=>[l,esc(o[k])]));
 function view(){const R=D.rooms,O=R.map(own),sum=k=>O.reduce((a,o)=>a+o[k],0);
@@ -130,7 +160,7 @@ if(tab=='Workers')return h+btn('Add worker','add','workers','p')+`<div class="g"
 if(tab=='Reports')return h+`<form class="card" id="rq"><label>Report<select name="cat">${opts(['Complete Site','Individual Room','Installation','VP Unit','Owner Defects','Daily','Weekly','Monthly','Material Usage','Worker Attendance'])}</select></label><label>Site<select name="site">${opts(siteOpts())}</select></label><label>Room<select name="room">${opts([['','All rooms'],...R.map(r=>[r.id,sname(r.siteId)+', '+r.no])])}</select></label><label>From<input type="date" name="from"></label><label>To<input type="date" name="to" value="${today()}"></label><label>Prepared by<input name="by"></label><label>Remarks<textarea name="rem"></textarea></label><button class="p">Create PDF</button><p><small>Choose “Save as PDF” in the print window, then share the saved file by WhatsApp or email. Daily, weekly and monthly reports end on the “To” date. Progress figures show the position today.</small></p></form>`;
 return h+`<div class="card">${btn('✏️ Edit menu names','editMenu','','p')}</div><div class="card">${btn('Edit company profile','company','','p')}${info('co',{...D.co,logo:D.co.logo?'Added':''})}</div><div class="card">${btn('Export backup','backup','','p')}${btn('Restore backup','restore')}<p>Data is stored on this device only. It does not sync to other devices. Export a backup often.</p></div>`}
 function draw(){if(room&&!D.rooms.some(r=>r.id==room))room=null;$('header').innerHTML=(D.co.logo?`<img src="${D.co.logo}" alt="">`:'')+esc(D.co.name||'Marble Site Manager');$('nav').innerHTML=MENU.map(t=>btn(mn(t),'tab',t,t==tab?'on':'')).join('');$('main').innerHTML=view();const all=avg(D.rooms.map(rpct));
-$('footer').innerHTML=`<b>Total work: ${all}% done, ${100-all}% remaining</b><progress max="100" value="${all}" style="accent-color:#7ee0a1"></progress><div>${[['inst',mn('Installation'),'#8fc0ff'],['vp',mn('Apartment'),'#6fe0d3'],['def',mn('Defects'),'#ffb877']].map(([k,l,c])=>{const x=stat(D.rooms,k);return `<span style="color:${c}">${l} ${x.pct}%<br>${x.done}/${x.total} done</span>`}).join('')}</div>`;if(room&&nv.sec&&nv.sec!='all')document.querySelectorAll('[data-s]').forEach(e=>e.hidden=e.dataset.s!=nv.sec)}
+$('footer').innerHTML=`<b>Total work: ${all}% done, ${100-all}% remaining</b><progress max="100" value="${all}" style="accent-color:#7ee0a1"></progress><div>${[['inst',mn('Installation'),'#8fc0ff'],['vp',mn('Apartment'),'#6fe0d3'],['def',mn('Defects'),'#ffb877']].map(([k,l,c])=>{const x=stat(D.rooms,k);return `<span style="color:${c}">${l} ${x.pct}%<br>${x.done}/${x.total} done</span>`}).join('')}</div>`;if(room&&nv.sec&&nv.sec!='all')document.querySelectorAll('[data-s]').forEach(e=>e.hidden=e.dataset.s!=nv.sec);$('#bk').hidden=!stack.length}
 function report(q){const c=q.cat,s=D.sites.find(x=>x.id==q.site);if(!s)return alertBox('Add a site first.');
 let from=q.from;const span={Daily:0,Weekly:6,Monthly:29}[c];if(span!==undefined){const d=new Date(q.to||today());d.setDate(d.getDate()-span);from=d.toISOString().slice(0,10)}
 const inR=d=>(!from||d>=from)&&(!q.to||d<=q.to),R=D.rooms.filter(r=>r.siteId==s.id&&(!q.room||r.id==q.room));
@@ -143,11 +173,32 @@ for(const r of R){h+=`<h3>Room ${esc(r.no)}</h3>`;const secs=all?['inst','vp','d
 for(const k of secs){if(k=='def'){const o=own(r);h+=`<h4>Owner defects: ${o.done} of ${o.total} completed, ${o.left} remaining</h4>`+table(['No.','Description','Location','Status','Reported','Completed'],o.list.map(d=>[d.n,esc(d.desc),esc(d.loc),d.status,d.reported,d.done]));ids.push(...o.list.map(d=>[d.id,'def']))}else{h+=`<h4>${SEC[k]}: ${r[k].status}, ${r[k].pct}%</h4>`+table(['Task','Status','Reason'],r.tasks[k].map(t=>[esc(t.n),TS[t.s]||'Not started',esc(t.why)]))+info(k,r[k]);ids.push([r.id,k],...r.tasks[k].map(t=>[r.id,'t-'+k+'-'+t.id]))}}
 if(all){h+='<h4>Work stages</h4>'+table(['Stage','Status','Date','Qty','Notes'],STAGES.map((n,i)=>{const x=r.stages[i]||{};return[n,x.status||'Pending',x.date||'',x.qty||'',esc(x.notes)]}));STAGES.forEach((n,i)=>ids.push([r.id,'s'+i]))}
 h+=pics(D.photos.filter(p=>inR(p.date)&&ids.some(([a,b])=>p.ref==a&&p.sec==b)))}}
-if(c=='Worker Attendance'||['Daily','Weekly','Monthly','Complete Site'].includes(c))h+='<h3>Attendance and work progress</h3>'+table(['Date','Worker','Attendance','Work'],D.logs.filter(l=>inR(l.date)&&D.workers.find(w=>w.id==l.ref)?.siteId==s.id).map(l=>[l.date,esc(D.workers.find(w=>w.id==l.ref).name),l.att,esc(l.work)]))}
+if(c=='Worker Attendance'||['Daily','Weekly','Monthly','Complete Site'].includes(c))h+='<h3>Attendance and work progress</h3>'+table(['Date','Worker','Attendance','Work'],D.logs.filter(l=>inR(l.date)&&D.workers.find(w=>w.id==l.ref)?.siteId==s.id).map(l=>[l.date,esc(D.workers.find(w=>w.id==l.ref)?.name||'Unknown'),l.att,esc(l.work)]))}
 $('#rep').innerHTML=h+`<p><b>Remarks:</b> ${esc(q.rem)}</p><br><br><table><tr><td height="70">Prepared by: ${esc(q.by)}<br><br>Signature and date:</td><td>Checked by:<br><br>Signature and date:</td></tr></table>`;
 setTimeout(print,300)}
-function addPhoto(v,cam){const [ref,sec]=v.split(':'),i=document.createElement('input');i.type='file';i.accept='image/*';if(cam)i.capture='environment';else i.multiple=true;
-i.onchange=async()=>{let src;try{src=await Promise.all([...i.files].map(shrink))}catch(e){return alertBox('That file could not be read as a photo.')}form('Photo details','photo',{},p=>src.forEach(x=>D.photos.push({...p,id:id(),ref,sec,src:x,room:D.rooms.find(r=>r.id==room)?.no||''})))};i.click()}
+function addPhoto(v,cam){
+  const [ref,sec]=v.split(':');
+  const i=document.createElement('input');
+  i.type='file';
+  i.accept='image/*';
+  if(cam)i.capture='environment';
+  else i.multiple=true;
+  i.style.display='none';
+  document.body.appendChild(i);
+  i.onchange=async()=>{
+    const files=Array.from(i.files||[]);
+    i.remove();
+    if(!files.length)return;
+    let src;
+    try{
+      src=await Promise.all(files.map(shrink));
+    }catch(e){
+      return alertBox('That file could not be read as a photo.');
+    }
+    form('Photo details','photo',{},p=>src.forEach(x=>D.photos.push({...p,id:id(),ref,sec,src:x,room:D.rooms.find(r=>r.id==room)?.no||''})));
+  };
+  i.click();
+}
 const askText=(label,v,done)=>{dlg.innerHTML=`<form id="ef"><label>${label}<input name="n" value="${esc(v)}" required></label><button class="p">Save</button><button type="button" id="x">Cancel</button></form>`;dlg.showModal();$('#x').onclick=()=>dlg.close();$('#ef').onsubmit=e=>{e.preventDefault();const n=e.target.elements.n.value.trim();dlg.close();if(n){done(n);save()}}};
 const touch=()=>{const r=D.rooms.find(x=>x.id==room);if(r)r.upd=Date.now()};
 const cur=()=>D.rooms.find(x=>x.id==room);
@@ -188,7 +239,7 @@ stage:i=>{const r=D.rooms.find(x=>x.id==room);form(STAGES[i],'stage',{...r.stage
 addDef:()=>form('Add defect','defects',{reported:today()},o=>{const n=Math.max(0,...D.defects.filter(d=>d.roomId==room).map(d=>d.n))+1;D.defects.push({...o,id:id(),roomId:room,n});touch()}),
 move:i=>form('Stock movement','move',{},o=>{const m=D.mats.find(x=>x.id==i);m[o.type=='Used'?'used':'total']=+m[o.type=='Used'?'used':'total']+o.qty;D.moves.push({...o,ref:i})}),
 log:i=>form('Daily record','logs',{},o=>{D.logs=D.logs.filter(l=>!(l.ref==i&&l.date==o.date));D.logs.push({...o,ref:i})}),
-cam:v=>addPhoto(v,1),up:v=>addPhoto(v),
+cam:v=>addPhoto(v,1),uploadPhoto:v=>addPhoto(v,0),
 company:()=>form('Company profile','co',D.co,()=>{}),
 backup:()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));a.download=`marble-backup-${today()}.json`;a.click()},
 restore:()=>$('#rf').click()};
@@ -198,11 +249,10 @@ function goBack(){if(!stack.length)return;popped=false;if(history.state){history
 addEventListener('popstate',()=>{popped=true;prev()});
 for(const k of['tab','open','pick','pickSec','pickLevel']){const f=A[k];A[k]=v=>{stack.push({tab,room,nv:{...nv}});f(v);try{history.pushState(stack.length,'')}catch(e){}$('#bk').hidden=false}}
 A.back=A.up=goBack;
-const show=draw;draw=()=>{show();$('#bk').hidden=!stack.length};
 let sx,sy;
 addEventListener('touchstart',e=>{const t=e.touches[0];sx=e.target.closest('nav,table,dialog,input,textarea')||t.clientX<30?null:t.clientX;sy=t.clientY},{passive:true});
 addEventListener('touchend',e=>{const t=e.changedTouches[0];if(sx!==null&&!dlg.open&&t.clientX-sx>90&&Math.abs(t.clientY-sy)<50)goBack()},{passive:true});
-document.onclick=e=>{const b=e.target.closest('[data-a]');if(b)A[b.dataset.a](b.dataset.v)};
+document.onclick=e=>{const b=e.target.closest('[data-a]');if(b&&A[b.dataset.a]){e.preventDefault();A[b.dataset.a](b.dataset.v)}};
 document.onsubmit=e=>{if(e.target.id=='rq'){e.preventDefault();report(Object.fromEntries(new FormData(e.target)))}};
 $('#rf').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!['sites','rooms','defects','mats','moves','workers','logs','photos'].every(k=>Array.isArray(d[k]))||!d.co)throw 0;ask('Replace all current data with this backup?',()=>{D=d;room=null;save()})}catch(x){alertBox('This is not a valid backup file.')}e.target.value=''};
 load();
