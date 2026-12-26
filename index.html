@@ -582,21 +582,42 @@ load();
       {name:'Sub-Admin 2',code:'731520'}
     ]
   };
+  let memAuth=null,memSess=null,busy=false;
   function getAuth(){
     try{
-      const p=JSON.parse(localStorage.getItem(AUTH_KEY)||'{}');
-      return {
-        main:Object.assign({},defAuth.main,p.main||{}),
-        subs:Array.isArray(p.subs)&&p.subs.length?p.subs:defAuth.subs.slice()
-      };
-    }catch(e){return {main:{...defAuth.main},subs:defAuth.subs.slice()};}
+      const raw=localStorage.getItem(AUTH_KEY);
+      if(raw){
+        const p=JSON.parse(raw);
+        return {
+          main:Object.assign({},defAuth.main,p.main||{}),
+          subs:Array.isArray(p.subs)&&p.subs.length?p.subs:defAuth.subs.slice()
+        };
+      }
+    }catch(e){}
+    return memAuth||{main:{...defAuth.main},subs:defAuth.subs.slice()};
   }
-  function setAuth(a){localStorage.setItem(AUTH_KEY,JSON.stringify(a));}
-  function getSession(){try{return JSON.parse(sessionStorage.getItem(SESS_KEY)||'null');}catch(e){return null;}}
-  function setSession(s){if(s)sessionStorage.setItem(SESS_KEY,JSON.stringify(s));else sessionStorage.removeItem(SESS_KEY);}
+  function setAuth(a){
+    memAuth=a;
+    try{localStorage.setItem(AUTH_KEY,JSON.stringify(a));}catch(e){}
+  }
+  function getSession(){
+    try{
+      const raw=sessionStorage.getItem(SESS_KEY);
+      if(raw)return JSON.parse(raw);
+    }catch(e){}
+    return memSess;
+  }
+  function setSession(s){
+    memSess=s;
+    try{
+      if(s)sessionStorage.setItem(SESS_KEY,JSON.stringify(s));
+      else sessionStorage.removeItem(SESS_KEY);
+    }catch(e){}
+  }
   const gate=document.getElementById('authGate');
   const form=document.getElementById('authForm');
   const errEl=document.getElementById('authErr');
+  if(!gate||!form)return;
   function syncHeaderAuth(){
     const hdr=document.querySelector('header');
     if(!hdr)return;
@@ -604,12 +625,12 @@ load();
     if(!s)return;
     let badge=hdr.querySelector('.auth-badge');
     if(!badge){badge=document.createElement('span');badge.className='auth-badge';hdr.appendChild(badge);}
-    badge.textContent=s.role;
+    if(badge.textContent!==s.role)badge.textContent=s.role;
     let btn=hdr.querySelector('.auth-logout');
     if(!btn){
       btn=document.createElement('button');
       btn.type='button';btn.className='auth-logout';btn.textContent='Logout';
-      btn.onclick=()=>{setSession(null);showGate();};
+      btn.addEventListener('click',()=>{setSession(null);showGate();});
       hdr.appendChild(btn);
     }
   }
@@ -637,47 +658,71 @@ load();
       </div>
       <div id="cfgSubList">${a.subs.map((x,i)=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border:1px solid var(--l);border-radius:6px;margin-bottom:6px"><span><b>${x.name}</b> · <code>${x.code}</code></span><button type="button" data-del-sub="${i}">Delete</button></div>`).join('')}</div>`;
     main.appendChild(card);
-    card.querySelector('#cfgSaveMain').onclick=()=>{
+    card.querySelector('#cfgSaveMain').addEventListener('click',()=>{
       const cur=getAuth();
       cur.main.user=card.querySelector('#cfgMainUser').value.trim()||cur.main.user;
       cur.main.code=card.querySelector('#cfgMainCode').value.trim()||cur.main.code;
       cur.main.pass=card.querySelector('#cfgMainPass').value.trim()||cur.main.pass;
-      setAuth(cur);alert('Main credentials saved.');
-    };
-    card.querySelector('#cfgAddSub').onclick=()=>{
+      setAuth(cur);
+      if(typeof alertBox==='function')alertBox('Main credentials saved.');
+    });
+    card.querySelector('#cfgAddSub').addEventListener('click',()=>{
       const n=card.querySelector('#cfgSubName').value.trim();
       const c=card.querySelector('#cfgSubCode').value.trim();
       if(!n||!c)return;
       const cur=getAuth();cur.subs.push({name:n,code:c});setAuth(cur);
       card.remove();renderAccessCard();
-    };
+    });
     card.querySelectorAll('[data-del-sub]').forEach(b=>{
-      b.onclick=()=>{
+      b.addEventListener('click',()=>{
         const cur=getAuth();cur.subs.splice(+b.dataset.delSub,1);setAuth(cur);
         card.remove();renderAccessCard();
-      };
+      });
     });
   }
   function showGate(){gate.hidden=false;}
-  function hideGate(){gate.hidden=true;syncHeaderAuth();}
-  form.onsubmit=e=>{
-    e.preventDefault();
-    const u=document.getElementById('authUser').value.trim();
-    const p=document.getElementById('authPass').value.trim();
-    const a=getAuth();
-    if((u===a.main.user||u===a.main.code)&&p===a.main.pass){
-      setSession({type:'main',role:'Main Admin'});
-      errEl.textContent='';hideGate();return;
+  function hideGate(){
+    gate.hidden=true;
+    syncHeaderAuth();
+    renderAccessCard();
+  }
+  function handleLogin(e){
+    if(e){e.preventDefault();e.stopPropagation();}
+    if(busy)return false;
+    busy=true;
+    try{
+      const u=(document.getElementById('authUser')?.value||'').trim();
+      const p=(document.getElementById('authPass')?.value||'').trim();
+      const a=getAuth();
+      if((u===a.main.user||u===a.main.code)&&p===a.main.pass){
+        setSession({type:'main',role:'Main Admin'});
+        if(errEl)errEl.textContent='';
+        hideGate();
+        return false;
+      }
+      const sub=a.subs.find(x=>x.code===u||x.name.toLowerCase()===u.toLowerCase());
+      if(sub){
+        setSession({type:'sub',role:'Sub-Admin: '+sub.name});
+        if(errEl)errEl.textContent='';
+        hideGate();
+        return false;
+      }
+      if(errEl)errEl.textContent='Invalid username, 6-digit code, or password.';
+    }finally{
+      setTimeout(()=>{busy=false;},120);
     }
-    const sub=a.subs.find(x=>x.code===u||x.name.toLowerCase()===u.toLowerCase());
-    if(sub){
-      setSession({type:'sub',role:'Sub-Admin: '+sub.name});
-      errEl.textContent='';hideGate();return;
-    }
-    errEl.textContent='Invalid username, 6-digit code, or password.';
-  };
+    return false;
+  }
+  form.onsubmit=handleLogin;
+  form.addEventListener('submit',handleLogin,true);
+  const submitBtn=form.querySelector('button[type="submit"]');
+  if(submitBtn)submitBtn.addEventListener('click',handleLogin);
   if(!getSession())showGate(); else hideGate();
-  const obs=new MutationObserver(()=>{syncHeaderAuth();renderAccessCard();});
+  const obs=new MutationObserver(()=>{
+    if(!gate.hidden)return;
+    syncHeaderAuth();
+    renderAccessCard();
+  });
   obs.observe(document.body,{childList:true,subtree:true});
 })();
 </script>
