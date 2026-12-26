@@ -83,19 +83,7 @@ body{padding-bottom:180px}#bk{bottom:calc(180px + env(safe-area-inset-bottom))}@
 #backMain{position:fixed;left:12px;bottom:calc(180px + env(safe-area-inset-bottom));background:#b4530f;color:#fff;border:2px solid #fff;border-radius:24px;padding:12px 18px;font-weight:700;z-index:6}#backMain[hidden]{display:none}@media print{#backMain{display:none}}
 </style></head><body>
 <div id="authGate" style="display:flex">
-  <form class="auth-card" id="authForm" novalidate>
-    <h2>Marble Site Manager Login</h2><p><b>Version 9 · 26 Dec 2026</b></p>
-    <p><small>Main Admin: <b>main_admin</b> / <b>999000</b> (Pass: <b>1234</b>)<br>Sub-Admins: <b>482910</b>, <b>731520</b> · Team: User ID + Password</small></p>
-    <label>Username, 6-Digit Code, or Team User ID<input id="authUser" required autocomplete="username" placeholder="e.g. main_admin or 482910"></label>
-    <label>Password (Main Admin & Team Users)<input id="authPass" type="password" autocomplete="current-password" placeholder="1234 for Main Admin"></label>
-    <div class="auth-err" id="authErr"></div>
-    <button type="submit" class="p" id="authSubmitBtn" style="width:100%">Login</button>
-    <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
-      <button type="button" data-quick="main_admin|1234">Quick Main Admin</button>
-      <button type="button" data-quick="482910|">Quick Sub-Admin 1</button>
-      <button type="button" data-quick="731520|">Quick Sub-Admin 2</button>
-    </div>
-  </form>
+  <form class="auth-card" id="authForm"><h2>Superior Stone · Site Manager</h2><p><b>Version 10 · Online</b></p><label>Login as<select id="authRole"><option value="main">Main Admin</option><option value="sub">Sub-Admin</option><option value="supervisor">Supervisor</option><option value="worker">Worker</option></select></label><label>User name<input id="authUser" required autocapitalize="none" autocomplete="username"></label><label>Password<input id="authPass" type="password" required autocomplete="current-password"></label><div class="auth-err" id="authErr"></div><button class="p" style="width:100%">Login</button></form>
 </div>
 <header></header><nav></nav><button type="button" id="backMain" hidden>⬅ Main Admin</button><main></main><dialog></dialog><button id="bk" data-a="back" hidden>← Back</button><footer></footer><div id="rep"></div>
 <input type="file" id="rf" accept=".json" hidden>
@@ -555,492 +543,54 @@ document.addEventListener('click',e=>{
   if(e.target.id=='stagesResetBtn'){delete D.stageNames;save();alertBox('Stage names reset.');}
 });
 $('#rf').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!['sites','rooms','defects','mats','moves','workers','logs','photos'].every(k=>Array.isArray(d[k]))||!d.co)throw 0;ask('Replace all current data?',()=>{D=d;room=null;save()})}catch(x){alertBox('Invalid backup.')}e.target.value=''};
-load();
 </script>
+<script crossorigin="anonymous" src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script crossorigin="anonymous" src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script crossorigin="anonymous" src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
-(function(){
-  const AUTH_KEY='msm_auth_db_v3',SESS_KEY='msm_auth_session_v3',MAP_KEY='msm_site_sub_map_v3',VIEW_KEY='msm_main_inspect_sub_v3',TEAM_KEY='msm_team_users_v3';
-  const defAuth={main:{user:'main_admin',code:'999000',pass:'1234'},subs:[{name:'Sub-Admin 1',code:'482910'},{name:'Sub-Admin 2',code:'731520'}]};
-  let busy=false,pendingSubCode='';
-  const readJson=(k,fb)=>{try{const r=localStorage.getItem(k);return r?JSON.parse(r):fb;}catch(e){return fb;}};
-  const writeJson=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
-  function getAuth(){const p=readJson(AUTH_KEY,null);if(!p)return{main:{...defAuth.main},subs:defAuth.subs.slice()};return{main:Object.assign({},defAuth.main,p.main||{}),subs:Array.isArray(p.subs)&&p.subs.length?p.subs:defAuth.subs.slice()};}
-  const setAuth=a=>writeJson(AUTH_KEY,a);
-  const getTeam=()=>readJson(TEAM_KEY,[]);
-  const setTeam=t=>writeJson(TEAM_KEY,t);
-  function getSession(){try{const r=sessionStorage.getItem(SESS_KEY);return r?JSON.parse(r):null;}catch(e){return null;}}
-  function setSession(s){try{if(s)sessionStorage.setItem(SESS_KEY,JSON.stringify(s));else sessionStorage.removeItem(SESS_KEY);}catch(e){}try{room=null;tab='Dashboard';nv={};stack.length=0;switchData().then(()=>setTimeout(refreshPanels,100))}catch(e){}}
-  function getSiteMap(){const m=readJson(MAP_KEY,null);if(m)return m;const seed={s1:'482910'};writeJson(MAP_KEY,seed);return seed;}
-  const setSiteMap=m=>writeJson(MAP_KEY,m);
-  function getInspectedSub(){try{return sessionStorage.getItem(VIEW_KEY)||'';}catch(e){return '';}}
-  function setInspectedSub(c){try{if(c)sessionStorage.setItem(VIEW_KEY,c);else sessionStorage.removeItem(VIEW_KEY);}catch(e){}}
-
-  const gate=document.getElementById('authGate'),form=document.getElementById('authForm'),errEl=document.getElementById('authErr');
-  function setGateVisible(vis){if(!gate)return;gate.hidden=!vis;gate.style.display=vis?'flex':'none';}
-
-  function getActiveScope(){
-    const s=getSession();
-    if(!s)return{mode:'none',subCode:'',siteIds:[],label:''};
-    if(s.type==='sub')return{mode:'sub',subCode:s.subCode,siteIds:[],label:s.role};
-    if(s.type==='team')return{mode:'team',subCode:s.subCode,siteIds:Array.isArray(s.siteIds)?s.siteIds:[],label:`${s.role.toUpperCase()}: ${s.name} (${s.userId})`};
-    const ins=getInspectedSub();
-    if(ins){const sub=getAuth().subs.find(x=>x.code===ins);if(sub)return{mode:'inspect',subCode:sub.code,siteIds:[],label:`Sub-Admin: ${sub.name} (${sub.code})`};}
-    return{mode:'main',subCode:'',siteIds:[],label:'Main Admin Dashboard'};
-  }
-  function syncHeaderAuth(){
-    const hdr=document.querySelector('header'),s=getSession();
-    if(!hdr||!s)return;
-    const scope=getActiveScope();
-    let badge=hdr.querySelector('.auth-badge');
-    if(!badge){badge=document.createElement('span');badge.className='auth-badge';hdr.appendChild(badge);}
-    badge.textContent=scope.mode==='inspect'?`Viewing ${scope.label}`:s.role;
-    let btn=hdr.querySelector('.auth-logout');
-    if(!btn){btn=document.createElement('button');btn.type='button';btn.className='auth-logout';btn.textContent='Logout';btn.onclick=()=>{setInspectedSub('');pendingSubCode='';setSession(null);setGateVisible(true);};hdr.appendChild(btn);}
-  }
-  function getAllowedSiteIds(){
-    const s=getSession(),sites=window.D?.sites||[],map=getSiteMap();
-    if(!s)return new Set();
-    if(s.type==='main'){
-            return new Set(sites.map(st=>st.id));
-    }
-    if(s.type==='sub'||(s.type==='team'&&s.subCode&&s.subCode!=='main')){
-      return new Set(sites.map(st=>st.id));
-    }
-    if(s.type==='team'){
-      const assigned=Array.isArray(s.siteIds)?s.siteIds.map(String):[];
-      const owner=s.subCode||'main';
-      if(owner==='main')return new Set(assigned);
-      return new Set(assigned.filter(sid=>map[sid]===owner));
-    }
-    return new Set();
-  }
-  function applyScopedDashboard(){
-    const main=document.querySelector('main'),s=getSession();
-    if(!main||!s)return;
-    const scope=getActiveScope(),sites=window.D?.sites||[];
-    document.getElementById('msmScopeBanner')?.remove();
-    if(scope.mode==='main'){
-      const rqSite=document.getElementById('rqSite');if(rqSite)[...rqSite.options].forEach(o=>{o.hidden=false;o.disabled=false;});
-      return;
-    }
-    const allowedIds=getAllowedSiteIds();
-    const assignedSites=sites.filter(st=>allowedIds.has(st.id));
-    if(scope.mode==='team'){
-      const banner=document.createElement('div');
-      banner.className='card';
-      banner.id='msmScopeBanner';
-      banner.style.borderLeft='5px solid var(--b)';
-      banner.innerHTML=`<b>Scoped Access:</b> ${esc(scope.label)} · Owner: <code>${esc(scope.subCode||'main')}</code> · Allowed Sites: <b>${assignedSites.length}</b>${assignedSites.length?'':' (No sites assigned — contact admin)'}`;
-      main.prepend(banner);
-      // Hide Settings tab for team users to prevent config tampering
-      document.querySelectorAll('nav button').forEach(btn=>{
-        if(btn.textContent.trim().toLowerCase()==='settings')btn.hidden=true;
-      });
-      // Filter site cards in Sites / Dashboard / drill
-      main.querySelectorAll('[data-a="pick"]').forEach(btn=>{
-        const card=btn.closest('.card');
-        if(card&&!allowedIds.has(btn.dataset.v))card.hidden=true;
-      });
-      main.querySelectorAll('[data-a="del"][data-v^="sites:"],[data-a="edit"][data-v^="sites:"]').forEach(btn=>{
-        const sid=btn.dataset.v.split(':')[1];
-        const card=btn.closest('.card');
-        if(card&&!allowedIds.has(sid))card.hidden=true;
-      });
-    }
-    const rqSite=document.getElementById('rqSite');
-    if(rqSite){
-      [...rqSite.options].forEach(o=>{
-        if(!o.value)return;
-        const ok=allowedIds.has(o.value);
-        o.hidden=!ok;
-        o.disabled=!ok;
-      });
-      if(assignedSites.length&&!allowedIds.has(rqSite.value))rqSite.value=assignedSites[0].id;
-      else if(!assignedSites.length)rqSite.value='';
-    }
-    if(scope.mode==='team'){
-      const allowedRooms=new Set((window.D?.rooms||[]).filter(r=>allowedIds.has(r.siteId)).map(r=>r.id));
-      main.querySelectorAll('[data-a="open"]').forEach(btn=>{
-        const card=btn.closest('.card');
-        const tr=btn.closest('tr');
-        const rid=btn.dataset.v;
-        if(card&&!allowedRooms.has(rid))card.hidden=true;
-        if(tr&&!allowedRooms.has(rid))tr.hidden=true;
-      });
-      main.querySelectorAll('.card').forEach(card=>{
-        const txt=card.textContent||'';
-        if(txt.includes('Total ')&&txt.includes('used ')&&txt.includes('remaining ')){
-          const match=sites.find(st=>txt.includes(st.name));
-          if(match&&!allowedIds.has(match.id))card.hidden=true;
-        }
-      });
-      main.querySelectorAll('h3').forEach(h=>{
-        if((h.textContent||'').trim()==='Site progress'){
-          let el=h.nextElementSibling;
-          while(el&&el.classList&&el.classList.contains('card')){
-            const st=sites.find(s=>el.textContent.startsWith(s.name+':'));
-            if(st&&!allowedIds.has(st.id))el.hidden=true;
-            el=el.nextElementSibling;
-          }
-        }
-      });
-    }
-  }
-  function renderSubTeamPanel(subCode,title){
-    const main=document.querySelector('main');
-    if(!main||document.getElementById('msmTeamCard'))return;
-    const isMainOwner=(subCode==='main');
-    const allSites=(window.D?.sites||[]);
-    const sites=allSites;
-    const team=getTeam().filter(u=>(u.ownerSubCode||'main')===subCode);
-    const card=document.createElement('div');card.className='card';card.id='msmTeamCard';
-    card.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">${esc(title)}</h3><small>Owner: <code>${esc(subCode)}</code></small></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-        <input id="tmName" placeholder="Name (e.g. Rahim)" style="flex:1;min-width:140px">
-        <select id="tmRole"><option value="supervisor">Supervisor</option><option value="worker">Worker</option></select>
-        <input id="tmUserId" placeholder="User ID (e.g. ${isMainOwner?'main_sup1':'sub1_sup1'})" style="min-width:140px">
-        <input id="tmPass" type="password" placeholder="Password" style="min-width:130px">
-        <button type="button" class="p" id="tmAddBtn">Create ID</button>
-      </div>
-      <div class="site-checks">${sites.length?sites.map(st=>`<label><input type="checkbox" value="${esc(st.id)}" checked>${esc(st.name)}</label>`).join(''):'<small>No assigned sites yet.</small>'}</div>
-      <div id="tmMsg" class="auth-err"></div>
-      <div>${team.length?team.map(u=>`<div class="row-box"><span><b>${esc(u.name)}</b> (${esc(u.role)}) · <code>${esc(u.userId)}</code> · Sites: ${u.siteIds.length}</span><button type="button" data-del-tm="${esc(u.id)}">Remove</button></div>`).join(''):'<p><small>No supervisor/worker accounts created yet.</small></p>'}</div>`;
-    main.appendChild(card);
-    card.querySelector('#tmAddBtn').onclick=()=>{
-      const name=card.querySelector('#tmName').value.trim(),role=card.querySelector('#tmRole').value,userId=card.querySelector('#tmUserId').value.trim().toLowerCase(),pass=card.querySelector('#tmPass').value.trim();
-      const siteIds=[...card.querySelectorAll('.site-checks input:checked')].map(i=>i.value);
-      const msg=card.querySelector('#tmMsg');
-      if(!userId||!pass){msg.textContent='User ID and Password required.';return;}
-      const all=getTeam();
-      if(all.some(u=>u.userId===userId)){msg.textContent='User ID already exists.';return;}
-      const mapNow=getSiteMap();
-      const scopedSiteIds=siteIds;
-      all.push({id:'tm_'+id(),name:name||userId,role,userId,pass,ownerSubCode:subCode,siteIds:scopedSiteIds});
-      setTeam(all);refreshPanels();
-    };
-    card.querySelectorAll('[data-del-tm]').forEach(b=>b.onclick=()=>{setTeam(getTeam().filter(u=>u.id!==b.dataset.delTm));refreshPanels();});
-  }
-  function renderMainAdminPanels(){
-    const main=document.querySelector('main'),s=getSession();
-    if(!main||!s||s.type!=='main')return;
-    const a=getAuth(),sites=window.D?.sites||[],rooms=window.D?.rooms||[],map=getSiteMap(),ins=getInspectedSub(),allTeam=getTeam();
-    if(!pendingSubCode&&ins)pendingSubCode=ins;
-
-    if(!document.getElementById('msmSubSwitcherCard')){
-      const card=document.createElement('div');card.className='card';card.id='msmSubSwitcherCard';
-      card.innerHTML=`<h3>Sub-Admin Dashboards (Main Admin Only)</h3>
-        <p><small>যার নামে ক্লিক করবেন, <b>Apply Selected Dashboard</b> চাপলে তার ড্যাশবোর্ড সক্রিয় হবে।</small></p>
-        <div class="sub-roster">${a.subs.map(sub=>{
-          const sC=sites.filter(st=>map[st.id]===sub.code).length,rC=rooms.filter(r=>map[r.siteId]===sub.code).length,tC=allTeam.filter(u=>u.ownerSubCode===sub.code).length;
-          return `<button type="button" class="sub-pill ${pendingSubCode===sub.code?'active':''}" data-pick-sub="${esc(sub.code)}"><b>${esc(sub.name)}</b><small>Code: ${esc(sub.code)} · ${tC} team</small></button>`;
-        }).join('')}</div>
-        <div class="sub-bar">
-          <button type="button" class="p" id="btnApplySub">Apply Selected Dashboard</button>
-          <button type="button" id="btnMainDash">Main Admin Dashboard</button>
-        </div>`;
-      main.appendChild(card);
-      card.querySelectorAll('[data-pick-sub]').forEach(b=>b.onclick=()=>{pendingSubCode=b.dataset.pickSub;refreshPanels();});
-      card.querySelector('#btnApplySub').onclick=()=>{if(!pendingSubCode)return;setInspectedSub(pendingSubCode);nv={};room=null;switchData().then(refreshPanels);};
-      card.querySelector('#btnMainDash').onclick=()=>{pendingSubCode='';setInspectedSub('');nv={};room=null;switchData().then(refreshPanels);};
-    }
-
-    if(!isAdminPanelTab())return;
-    if(!document.getElementById('msmAccessCard')){
-      const card=document.createElement('div');card.className='card';card.id='msmAccessCard';
-      card.innerHTML=`<h3>Sub-Admins & 6-Digit Codes (Main Admin Only)</h3>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-          <input id="cfgSubName" placeholder="Name (e.g. Sub-Admin 3)" style="flex:1;min-width:160px">
-          <input id="cfgSubCode" placeholder="6-Digit Code" style="width:140px">
-          <button type="button" class="p" id="cfgAddSub">Add</button>
-        </div>
-        <div>${a.subs.map((x,i)=>`<div class="row-box"><span><b>${esc(x.name)}</b> · <code>${esc(x.code)}</code></span><button type="button" data-del-sub="${i}">Delete</button></div>`).join('')}</div>`;
-      main.appendChild(card);
-      card.querySelector('#cfgAddSub').onclick=()=>{const n=card.querySelector('#cfgSubName').value.trim(),c=card.querySelector('#cfgSubCode').value.trim();if(!n||!c)return;const cur=getAuth();cur.subs.push({name:n,code:c});setAuth(cur);refreshPanels();};
-      card.querySelectorAll('[data-del-sub]').forEach(b=>b.onclick=()=>{const cur=getAuth();const rem=cur.subs.splice(+b.dataset.delSub,1)[0];setAuth(cur);if(rem&&getInspectedSub()===rem.code)setInspectedSub('');refreshPanels();});
-    }
-
-    if(!document.getElementById('msmSubProjectCard')){
-      const card=document.createElement('div');card.className='card';card.id='msmSubProjectCard';
-      const opts=sel=>`<option value="">Unassigned</option>`+a.subs.map(sub=>`<option value="${esc(sub.code)}" ${sel===sub.code?'selected':''}>${esc(sub.name)} (${esc(sub.code)})</option>`).join('');
-      card.innerHTML=`<h3>Project Assignment</h3>${sites.map(st=>`<div class="row-box"><span><b>${esc(st.name)}</b></span><select data-assign-site="${esc(st.id)}" style="min-width:200px">${opts(map[st.id]||'')}</select></div>`).join('')}`;
-      main.appendChild(card);
-      card.querySelectorAll('[data-assign-site]').forEach(sel=>sel.onchange=()=>{const cur=getSiteMap();if(sel.value)cur[sel.dataset.assignSite]=sel.value;else delete cur[sel.dataset.assignSite];setSiteMap(cur);refreshPanels();});
-    }
-    renderSubTeamPanel('main','Main Admin Supervisors & Workers (Create Login ID / Password)');
-    const tmCard=document.getElementById('msmTeamCard');
-    const swCard=document.getElementById('msmSubSwitcherCard');
-    if(tmCard&&swCard&&tmCard.parentElement===main){
-      main.insertBefore(tmCard,swCard);
-    }
-  }
-  function isAdminPanelTab(){
-    const onBtn=document.querySelector('nav button.on');
-    const v=(onBtn?.dataset?.v||'').trim().toLowerCase();
-    const txt=(onBtn?.textContent||'').trim().toLowerCase();
-    return v==='settings'||txt==='settings';
-  }
-  function isDash(){return document.querySelector('nav button.on')?.dataset.v===mn('Dashboard')||tab==='Dashboard'&&!room}
-  function clearAdminPanels(){
-    ['msmSubSwitcherCard','msmAccessCard','msmSubProjectCard','msmTeamCard'].forEach(id=>document.getElementById(id)?.remove());
-  }
-  function refreshPanels(){
-    clearAdminPanels();
-    syncHeaderAuth();
-    const s=getSession();
-    if(!s)return;
-    if(s.type==='main'&&isDash())renderMainAdminPanels();
-    if(isAdminPanelTab()){
-      if(s.type==='main')renderMainAdminPanels();
-      if(s.type==='sub')renderSubTeamPanel(s.subCode,'My Supervisors & Workers (Create Login ID / Password)');
-    }
-    applyScopedDashboard();
-  }
-  window.msmRefresh=refreshPanels;
-  function handleLogin(e){
-    if(e){e.preventDefault();e.stopPropagation();}
-    if(busy)return false;busy=true;
-    try{
-      const u=(document.getElementById('authUser')?.value||'').trim();
-      const p=(document.getElementById('authPass')?.value||'').trim();
-      const a=getAuth();
-      if(!u){errEl.textContent='Username or 6-digit code required.';return false;}
-      if((u===a.main.user||u===a.main.code)&&p===a.main.pass){
-        setInspectedSub('');pendingSubCode='';setSession({type:'main',role:'Main Admin'});errEl.textContent='';setGateVisible(false);refreshPanels();return false;
-      }
-      const sub=a.subs.find(x=>x.code===u||x.name.toLowerCase()===u.toLowerCase());
-      if(sub){
-        setInspectedSub('');pendingSubCode='';setSession({type:'sub',role:'Sub-Admin: '+sub.name,subCode:sub.code,subName:sub.name});errEl.textContent='';setGateVisible(false);refreshPanels();return false;
-      }
-      const tm=getTeam().find(x=>String(x.userId||'').trim().toLowerCase()===u.toLowerCase()&&String(x.pass||'')===p&&x.active!==false);
-      if(tm){
-        if(!p){errEl.textContent='Password required for team account.';return false;}
-        const ownerSub=tm.ownerSubCode||'main';
-        const sitesArr=Array.isArray(tm.siteIds)?tm.siteIds.map(String):[];
-        setInspectedSub('');pendingSubCode='';setSession({type:'team',role:tm.role==='supervisor'?'Supervisor':'Worker',subCode:ownerSub,siteIds:sitesArr,userId:tm.userId,name:tm.name});errEl.textContent='';setGateVisible(false);refreshPanels();return false;
-      }
-      errEl.textContent='Invalid credentials. Check username/code or password.';
-    }finally{setTimeout(()=>{busy=false;},120);}
-    return false;
-  }
-  if(form){
-    form.addEventListener('submit',handleLogin);
-    form.querySelectorAll('[data-quick]').forEach(b=>b.addEventListener('click',()=>{
-      const [u,p]=(b.dataset.quick||'').split('|');
-      document.getElementById('authUser').value=u||'';
-      document.getElementById('authPass').value=p||'';
-      handleLogin();
-    }));
-  }
-  document.addEventListener('click',e=>{
-    const s=getSession();
-    if(!s||s.type!=='team')return;
-    const b=e.target.closest('[data-a="pick"],[data-a="open"]');
-    if(!b)return;
-    const allowed=getAllowedSiteIds();
-    if(b.dataset.a==='pick'&&!allowed.has(b.dataset.v)){
-      e.preventDefault();e.stopImmediatePropagation();
-      alertBox('Access denied: this site is not assigned to your account.');
-    }
-    if(b.dataset.a==='open'){
-      const rm=(window.D?.rooms||[]).find(r=>r.id===b.dataset.v);
-      if(rm&&!allowed.has(rm.siteId)){
-        e.preventDefault();e.stopImmediatePropagation();
-        alertBox('Access denied: this room belongs to an unassigned site.');
-      }
-    }
-  },true);
-  if(!getSession())setGateVisible(true);else{setGateVisible(false);refreshPanels();}
-  let syncing=false;
-  new MutationObserver(()=>{
-    if(syncing||!gate||!gate.hidden)return;
-    const main=document.querySelector('main'),s=getSession();
-    if(!main||!s)return;
-    syncing=true;
-    try{
-      if(!isAdminPanelTab()){
-        ['msmAccessCard','msmSubProjectCard','msmTeamCard'].forEach(x=>document.getElementById(x)?.remove());
-        if(s.type==='main'&&isDash()){if(!document.getElementById('msmSubSwitcherCard'))renderMainAdminPanels();}
-        else document.getElementById('msmSubSwitcherCard')?.remove();
-      }else{
-        if(s.type==='main'&&(!document.getElementById('msmSubSwitcherCard')||!document.getElementById('msmAccessCard')||!document.getElementById('msmSubProjectCard')||!document.getElementById('msmTeamCard')))renderMainAdminPanels();
-        if(s.type==='sub'&&!document.getElementById('msmTeamCard'))renderSubTeamPanel(s.subCode,'My Supervisors & Workers (Create Login ID / Password)');
-      }
-      syncHeaderAuth();
-      applyScopedDashboard();
-    }finally{setTimeout(()=>{syncing=false;},60);}
-  }).observe(document.body,{childList:true,subtree:true});
-})();
-</script>
-<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
-
-<script>
-(function(){
-  const BRAND_KEY='msm_scope_branding_v2';
-  const LEGACY_KEY='msm_scope_names_v1';
-  const SESS_KEY='msm_auth_session_v3';
-  const VIEW_KEY='msm_main_inspect_sub_v3';
-  const AUTH_KEY='msm_auth_db_v3';
-
-  const readJ=(k,fb)=>{try{const r=localStorage.getItem(k);return r?JSON.parse(r):fb;}catch(e){return fb;}};
-  const writeJ=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}};
-  const readS=(k)=>{try{return sessionStorage.getItem(k)||'';}catch(e){return '';}};
-  const writeS=(k,v)=>{try{if(v)sessionStorage.setItem(k,v);else sessionStorage.removeItem(k);}catch(e){}};
-  const getSess=()=>{try{const r=sessionStorage.getItem(SESS_KEY);return r?JSON.parse(r):null;}catch(e){return null;}};
-
-  function getScopeKey(){
-    const s=getSess();
-    if(!s)return 'main';
-    if(s.type==='sub')return 'sub:'+(s.subCode||s.subName||'default');
-    if(s.type==='team')return s.subCode&&s.subCode!=='main'?'sub:'+s.subCode:'main';
-    const ins=readS(VIEW_KEY);
-    if(ins)return 'sub:'+ins;
-    return 'main';
-  }
-
-  function getScopeLabel(key=getScopeKey()){
-    if(key==='main')return 'Main Admin';
-    if(key.startsWith('sub:')){
-      const code=key.slice(4);
-      const auth=readJ(AUTH_KEY,null);
-      const sub=auth?.subs?.find(x=>x.code===code);
-      return sub?('Sub-Admin: '+sub.name):('Sub-Admin '+code);
-    }
-    if(key.startsWith('team:'))return 'Team: '+key.slice(5);
-    return key;
-  }
-
-  function getBrand(key=getScopeKey()){
-    const all=readJ(BRAND_KEY,null) || readJ(LEGACY_KEY,{}) || {};
-    if(all[key])return Object.assign({},all[key]);
-    if(key==='main' && window.D?.co){
-      return {name:window.D.co.name||'Marble Site Manager',logo:window.D.co.logo||'',addr:window.D.co.addr||'',phone:window.D.co.phone||'',email:window.D.co.email||''};
-    }
-    return {name:getScopeLabel(key),logo:'',addr:'',phone:'',email:''};
-  }
-
-  function setBrand(key, patch){
-    const all=readJ(BRAND_KEY,null) || readJ(LEGACY_KEY,{}) || {};
-    const cur=Object.assign({},all[key]||{});
-    const next=Object.assign({},cur,patch);
-    if(!patch.logo && cur.logo)next.logo=cur.logo;
-    all[key]=next;
-    writeJ(BRAND_KEY,all);
-    writeJ(LEGACY_KEY,all);
-    if(window.D){
-      window.D.co=Object.assign({},window.D.co||{},next);
-    }
-  }
-
-  function applyBrandToUI(){
-    const key=getScopeKey();
-    const b=getBrand(key);
-    const hdr=document.querySelector('header');
-    if(hdr){
-      const badge=hdr.querySelector('.auth-badge');
-      const logoutBtn=hdr.querySelector('.auth-logout');
-      const badgeHtml=badge?badge.outerHTML:'';
-      const logoutHtml=logoutBtn?logoutBtn.outerHTML:'';
-      const logoHtml=b.logo?`<img src="${b.logo}" alt="">`:'';
-      hdr.innerHTML=logoHtml+esc(b.name||'Marble Site Manager')+badgeHtml+logoutHtml;
-      const reLogout=hdr.querySelector('.auth-logout');
-      if(reLogout){
-        reLogout.onclick=()=>{
-          writeS(VIEW_KEY,'');
-          try{sessionStorage.removeItem(SESS_KEY);}catch(e){}
-          const gate=document.getElementById('authGate');
-          if(gate){gate.hidden=false;gate.style.display='flex';}
-        };
-      }
-    }
-    const main=document.querySelector('main');
-    if(main){
-      const coCard=[...main.querySelectorAll('.card')].find(c=>c.querySelector('h3')?.textContent.includes('Company & Branding'));
-      if(coCard){
-        const p=coCard.querySelector('p');
-        if(p)p.innerHTML=`<small>Profile (<b>${esc(getScopeLabel(key))}</b>): <b>${esc(b.name||'Marble Site Manager')}</b></small>`;
-      }
-    }
-  }
-
-  const origForm=window.form;
-  if(typeof origForm==='function'){
-    window.form=function(title,key,o,done){
-      if(key==='co'){
-        const scopeKey=getScopeKey();
-        const curBrand=getBrand(scopeKey);
-        const initial=Object.assign({},o||{},curBrand);
-        const dlgEl=document.querySelector('dialog');
-        if(dlgEl){
-          dlgEl.innerHTML=`<form id="coScopeForm"><h3>Company profile (${esc(getScopeLabel(scopeKey))})</h3>`+
-            F.co.map(([k,l,t='text'])=>{
-              const v=initial[k]??'';
-              if(t==='file')return `<label>${l}<input type="file" accept="image/*" name="${k}"></label>`;
-              return `<label>${l}<input name="${k}" type="${t}" value="${esc(v)}"></label>`;
-            }).join('')+
-            `<button type="submit" class="p">Save</button><button type="button" id="coCancel">Cancel</button></form>`;
-          if(!dlgEl.open)dlgEl.showModal();
-          dlgEl.querySelector('#coCancel').onclick=()=>dlgEl.close();
-          dlgEl.querySelector('#coScopeForm').onsubmit=async ev=>{
-            ev.preventDefault();
-            ev.stopPropagation();
-            const fd=new FormData(ev.target);
-            const saved=Object.assign({},initial);
-            for(const [k,,t] of F.co){
-              if(t==='file'){
-                const f=fd.get(k);
-                if(f && f.size)saved[k]=await shrink(f);
-              }else{
-                saved[k]=String(fd.get(k)??'').trim();
-              }
-            }
-            setBrand(scopeKey,saved);
-            if(typeof done==='function')done(saved);
-            dlgEl.close();
-            applyBrandToUI();
-            const msg=document.createElement('div');
-            msg.textContent='Saved for '+getScopeLabel(scopeKey);
-            msg.style.cssText='position:fixed;bottom:140px;left:50%;transform:translateX(-50%);background:#12284b;color:#fff;padding:8px 14px;border-radius:8px;z-index:9999;font-size:13px';
-            document.body.appendChild(msg);
-            setTimeout(()=>msg.remove(),1800);
-          };
-          return;
-        }
-      }
-      return origForm.apply(this,arguments);
-    };
-  }
-
-  const origTrigger=window.triggerPrintOrFallback;
-  if(typeof origTrigger==='function'){
-    window.triggerPrintOrFallback=function(htmlContent,docTitle){
-      const b=getBrand(getScopeKey());
-      let out=String(htmlContent||'');
-      if(b.name && window.D?.co?.name){
-        out=out.split(esc(window.D.co.name)).join(esc(b.name));
-      }
-      return origTrigger.call(this,out,docTitle);
-    };
-  }
-
-  const origDraw=window.draw;
-  if(typeof origDraw==='function'){
-    window.draw=function(){
-      origDraw.apply(this,arguments);
-      applyBrandToUI();
-    };
-  }
-
-  let busy=false,lastHdr='';
-  const mo=new MutationObserver(()=>{
-    if(busy)return;
-    const hdr=document.querySelector('header');
-    const sig=hdr?hdr.innerHTML:'';
-    if(sig===lastHdr)return;
-    busy=true;
-    try{applyBrandToUI();const h2=document.querySelector('header');lastHdr=h2?h2.innerHTML:'';}finally{setTimeout(()=>{busy=false;},120);}
-  });
-  mo.observe(document.body,{childList:true,subtree:true});
-  setTimeout(applyBrandToUI,150);
-})();
+const CFG={apiKey:"AIzaSyCWZEYuOLv9BH4OdEMvTA2PuX7SrHbXN_k",authDomain:"superior-stone.firebaseapp.com",projectId:"superior-stone",appId:"1:1061257883392:web:d79cfb779aaa01fa134de5"};
+const MAIN='LAdeDskTy1aStb7GkVryeLlWScj2',SKEY='msm_auth_session_v3',VKEY='msm_main_inspect_sub_v3',KINDS=['sites','rooms','defects','mats','moves','workers','logs','photos'];
+let fa,fdb,me=null,last=new Map(),unsub=null,waiting=null,ready=false,users=[],unUsers=null,WS='';
+const empty=()=>({co:{name:'Superior Stone'},sites:[],rooms:[],defects:[],mats:[],moves:[],workers:[],logs:[],photos:[]});
+const isAdmin=()=>me&&(me.role=='main'||me.role=='sub');
+const gate=$('#authGate'),err=m=>$('#authErr').textContent=m;
+const mail=n=>n.trim().toLowerCase()+'@superiorstone.local';
+function flat(){const m=new Map();for(const k of KINDS)for(const x of D[k]){x.id=k=='logs'?x.ref+'_'+x.date:(x.id||id());m.set(k+'_'+x.id,JSON.stringify(x))}m.set('meta',JSON.stringify({co:D.co,menu:D.menu||null,stageNames:D.stageNames||null}));return m}
+const col=()=>fdb.collection('ws').doc(WS).collection('items');
+function apply(){if(!waiting)return;if(dlg.open)return;const docs=waiting;waiting=null;const d=empty();last=new Map();
+for(const x of docs){const j=x.data().j;last.set(x.id,j);const o=JSON.parse(j);if(x.id=='meta'){Object.assign(d,{co:o.co});if(o.menu)d.menu=o.menu;if(o.stageNames)d.stageNames=o.stageNames}else{const k=x.id.split('_')[0];d[k]&&d[k].push(o)}}
+d.rooms.sort((a,b)=>String(a.no).localeCompare(String(b.no),undefined,{numeric:true}));D=d;sync();draw();extras()}
+dlg.addEventListener('close',()=>setTimeout(apply,50));
+switchData=async function(){if(!me)return;WS=inspecting()||me.owner;if(unsub)unsub();ready=false;waiting=null;D=empty();room=null;nv={};sync();draw();
+unsub=col().onSnapshot(s=>{waiting=s.docs;ready=true;apply()},e=>alertBox('Cannot load data: '+e.code))};
+save=function(){if(inspecting()){alertBox('View only. Changes were not saved.');switchData();return}if(!ready){alertBox('Still loading. Try again.');return}sync();const cur=flat(),ops=[];
+cur.forEach((j,k)=>{if(last.get(k)!==j)ops.push([k,j])});if(isAdmin())last.forEach((j,k)=>{if(!cur.has(k))ops.push([k,null])});last=cur;
+for(let i=0;i<ops.length;i+=15){const b=fdb.batch();for(const [k,j] of ops.slice(i,i+15))j===null?b.delete(col().doc(k)):b.set(col().doc(k),{j});b.commit().catch(e=>alertBox('Save failed: '+e.code))}draw();extras()};
+const del0=v=>{const [k,i]=v.split(':');ask('Delete? This removes it for your whole team.',()=>{const gone=new Set([i]);if(k=='sites')D.rooms.filter(r=>r.siteId==i).forEach(r=>gone.add(r.id));D.defects.filter(d=>gone.has(d.roomId)).forEach(d=>gone.add(d.id));D[k]=D[k].filter(x=>x.id!=i);D.rooms=D.rooms.filter(r=>!gone.has(r.siteId)&&!gone.has(r.id));D.defects=D.defects.filter(x=>!gone.has(x.roomId));D.photos=D.photos.filter(p=>!gone.has(p.ref));save()})};
+A.del=del0;
+A.dropLevel=i=>{const st=D.sites.find(x=>x.id==(nv.site||D.sites[0].id)),n=levels(st.id)[i];ask(`Delete Level ${n} and its rooms?`,()=>{const ids=new Set(D.rooms.filter(r=>r.siteId==st.id&&r.level==n).map(r=>r.id));D.defects.filter(d=>ids.has(d.roomId)).forEach(d=>ids.add(d.id));st.levels=(st.levels||[]).filter(x=>x!=n);D.rooms=D.rooms.filter(r=>!ids.has(r.id));D.defects=D.defects.filter(d=>!ids.has(d.id));D.photos=D.photos.filter(p=>!ids.has(p.ref));save()})};
+A.company=()=>form('Company profile','co',D.co,()=>{});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&me&&!isAdmin()&&['del','dropLevel','dropRoom','restore','company','editMenu'].includes(b.dataset.a)){e.preventDefault();e.stopImmediatePropagation();alertBox('Only an admin can do this.')}},true);
+function watchUsers(){if(unUsers)unUsers();users=[];if(!isAdmin())return;const q=me.role=='main'?fdb.collection('users'):fdb.collection('users').where('owner','==',me.uid);unUsers=q.onSnapshot(s=>{users=s.docs.map(d=>({uid:d.id,...d.data()}));extras()})}
+function extras(){const main=$('main');if(!me||!main)return;$('#xc')?.remove();
+const h=$('header');if(!h.querySelector('.auth-logout')){const s=document.createElement('span');s.className='auth-badge';s.textContent=me.name+' · '+me.role;const b=document.createElement('button');b.className='auth-logout';b.textContent='Logout';b.onclick=()=>{sessionStorage.removeItem(VKEY);fa.signOut()};h.append(s,b)}
+if(room||!isAdmin()||inspecting())return;const c=document.createElement('div');c.id='xc';c.className='card';
+if(tab=='Dashboard'&&me.role=='main'){const subs=users.filter(u=>u.role=='sub'&&u.active);c.innerHTML='<h3>Sub-Admin Dashboards</h3>'+(subs.map(u=>`<button type="button" class="p" data-see="${u.uid}">${esc(u.name)}</button>`).join('')||'<p>No sub-admins yet.</p>')}
+else if(tab=='Settings'){const roles=me.role=='main'?['sub','supervisor','worker']:['supervisor','worker'];c.innerHTML=`<h3>Login IDs</h3><form id="uf"><label>Role<select name="role">${opts(roles)}</select></label><label>User name (English letters, no spaces)<input name="n" required autocapitalize="none" pattern="[A-Za-z0-9._\\-]+"></label><label>Password (6+ characters)<input name="p" required minlength="6"></label><button class="p">Create ID</button></form>`+users.filter(u=>u.uid!=me.uid).map(u=>`<div class="row-box"><span><b>${esc(u.name)}</b> · ${u.role}${u.owner!=me.owner&&u.role!='sub'?' (sub-admin team)':''}${u.active?'':' · disabled'}</span><button type="button" data-tog="${u.uid}">${u.active?'Disable':'Enable'}</button></div>`).join('')}else return;
+main.append(c)}
+document.addEventListener('click',e=>{const s=e.target.closest('[data-see]'),t=e.target.closest('[data-tog]');if(s){sessionStorage.setItem(VKEY,s.dataset.see);tab='Dashboard';switchData()}if(t){const u=users.find(x=>x.uid==t.dataset.tog);fdb.collection('users').doc(u.uid).update({active:!u.active}).catch(x=>alertBox(x.code))}});
+document.addEventListener('submit',async e=>{if(e.target.id!='uf')return;e.preventDefault();const f=e.target.elements,role=f.role.value,name=f.n.value.trim().toLowerCase();
+try{const m=(firebase.apps.find(a=>a.name=='maker')||firebase.initializeApp(CFG,'maker')).auth();await m.setPersistence('none');const c=await m.createUserWithEmailAndPassword(mail(name),f.p.value);await fdb.collection('users').doc(c.user.uid).set({name,role,owner:role=='sub'?c.user.uid:me.owner,active:true});await m.signOut();e.target.reset();alertBox('ID created: '+name)}catch(x){alertBox(x.code=='auth/email-already-in-use'?'That user name is already taken.':'Could not create ID: '+(x.code||x.message))}});
+$('#backMain').onclick=()=>{sessionStorage.removeItem(VKEY);tab='Dashboard';switchData()};
+const draw0=draw;draw=function(){draw0();if(me)extras()};
+$('#authForm').onsubmit=async e=>{e.preventDefault();err('Signing in…');window.wantRole=$('#authRole').value;try{await fa.signInWithEmailAndPassword(mail($('#authUser').value),$('#authPass').value)}catch(x){err(x.code=='auth/network-request-failed'?'No internet connection.':'Wrong user name or password.')}};
+D=empty();sync();draw();
+if(!window.firebase)err('Could not load. Connect to the internet and reopen.');else{firebase.initializeApp(CFG);fa=firebase.auth();fdb=firebase.firestore();fdb.enablePersistence().catch(()=>{});
+fa.onAuthStateChanged(async u=>{if(!u){me=null;unsub&&unsub();unUsers&&unUsers();sessionStorage.removeItem(SKEY);gate.style.display='flex';gate.hidden=false;D=empty();tab='Dashboard';sync();draw();return}
+try{let p=u.uid==MAIN?{name:'admin',role:'main',owner:'main',active:true}:(await fdb.collection('users').doc(u.uid).get()).data();
+if(p&&p.active&&p.owner!='main'&&p.owner!=u.uid){const boss=await fdb.collection('users').doc(p.owner).get().catch(()=>null);if(boss&&boss.data()&&!boss.data().active)p=null}
+const want=window.wantRole;window.wantRole=null;if(!p||!p.active||(want&&want!=p.role)){err(p&&p.active?'Choose the correct role.':'This ID has no access.');return fa.signOut()}
+me={...p,uid:u.uid};sessionStorage.setItem(SKEY,JSON.stringify({type:me.role=='main'?'main':me.role=='sub'?'sub':'team',subCode:me.owner,userId:me.name}));if(me.role!='main')sessionStorage.removeItem(VKEY);err('');$('#authPass').value='';gate.hidden=true;gate.style.display='none';tab='Dashboard';watchUsers();switchData()}catch(x){err('Could not check this ID: '+(x.code||x.message));fa.signOut()}})}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body></html>
