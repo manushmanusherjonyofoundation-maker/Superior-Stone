@@ -83,7 +83,7 @@ body{padding-bottom:180px}#bk{bottom:calc(180px + env(safe-area-inset-bottom))}@
 </style></head><body>
 <div id="authGate" style="display:flex">
   <form class="auth-card" id="authForm" novalidate>
-    <h2>Marble Site Manager Login</h2><p><b>Version 6 · 26 Dec 2026</b></p>
+    <h2>Marble Site Manager Login</h2><p><b>Version 8 · 26 Dec 2026</b></p>
     <p><small>Main Admin: <b>main_admin</b> / <b>999000</b> (Pass: <b>1234</b>)<br>Sub-Admins: <b>482910</b>, <b>731520</b> · Team: User ID + Password</small></p>
     <label>Username, 6-Digit Code, or Team User ID<input id="authUser" required autocomplete="username" placeholder="e.g. main_admin or 482910"></label>
     <label>Password (Main Admin & Team Users)<input id="authPass" type="password" autocomplete="current-password" placeholder="1234 for Main Admin"></label>
@@ -193,12 +193,11 @@ function nbAll(sec, mode='all'){
   dlg.onclose=()=>{dlg.className=''};
   $('#nbFilter').oninput=e=>{const q=e.target.value.trim().toLowerCase();document.querySelectorAll('#nbRows .nb-row').forEach(el=>{el.hidden=q&&!el.dataset.q.includes(q)})};
 }
-function whoKey(){try{const x=JSON.parse(sessionStorage.getItem('msm_auth_session_v3')||'null');if(!x||x.type=='main')return 'main';return x.type=='sub'?'sub:'+x.subCode:'team:'+x.userId}catch(e){return 'main'}}
+function whoKey(){try{const x=JSON.parse(sessionStorage.getItem('msm_auth_session_v3')||'null');if(!x||x.type=='main')return 'main';return x.subCode&&x.subCode!='main'?'sub:'+x.subCode:'main'}catch(e){return 'main'}}
 function hid(){D.hidden=D.hidden||{};return D.hidden[whoKey()]=D.hidden[whoKey()]||{rooms:[],defects:[],levels:[]}}
 let inVis=false;
 function inspecting(){return whoKey()=='main'?sessionStorage.getItem('msm_main_inspect_sub_v3')||'':''}
 function vis(fn){if(inVis||!D)return fn();const ins=inspecting(),h=ins?(D.hidden?.['sub:'+ins]||{rooms:[],defects:[],levels:[]}):hid(),keep={sites:D.sites,rooms:D.rooms,defects:D.defects,workers:D.workers},L=D.sites.map(x=>x.levels);inVis=true;
-if(ins){const map=JSON.parse(localStorage.getItem('msm_site_sub_map_v3')||'{}');D.sites=keep.sites.filter(x=>map[x.id]==ins);D.workers=keep.workers.filter(w=>map[w.siteId]==ins)}
 const ok=new Set(D.sites.map(x=>x.id));D.rooms=keep.rooms.filter(r=>ok.has(r.siteId)&&!h.rooms.includes(r.id));const rid=new Set(D.rooms.map(r=>r.id));D.defects=keep.defects.filter(d=>rid.has(d.roomId)&&!h.defects.includes(d.id));D.sites.forEach(x=>{if(x.levels)x.levels=x.levels.filter(l=>!h.levels.includes(x.id+'|'+l))});
 try{return fn()}finally{Object.assign(D,keep);D.sites.forEach((x,i)=>{if(L[i])x.levels=L[i]});inVis=false}}
 function drill(){
@@ -256,8 +255,15 @@ function demo(){
 let D,db,tab='Dashboard',room=null,warn='';
 F.photos=F.photo;
 async function load(){try{db=await new Promise((ok,no)=>{const r=indexedDB.open('msm',1);r.onupgradeneeded=()=>r.result.createObjectStore('k');r.onsuccess=()=>ok(r.result);r.onerror=no});
-D=await new Promise((ok,no)=>{const r=db.transaction('k').objectStore('k').get('d');r.onsuccess=()=>ok(r.result);r.onerror=no})}catch(e){db=null;warn='Saving is unavailable in this viewer.'}D=D||demo();window.D=D;sync();draw()}
-function save(){sync();window.D=D;if(db){try{const t=db.transaction('k','readwrite');t.objectStore('k').put(D,'d');t.onabort=()=>alertBox('Save failed.')}catch(e){alertBox('Save failed.')}}draw()}
+D=await new Promise((ok,no)=>{const r=db.transaction('k').objectStore('k').get('d');r.onsuccess=()=>ok(r.result);r.onerror=no})}catch(e){db=null;warn='Saving is unavailable in this viewer.'}if(!D){D=demo();if(db)dbPut('d',D)}window.D=D;sync();draw();switchData().then(()=>setTimeout(()=>window.msmRefresh&&window.msmRefresh(),150))}
+let DK='d';const mem={};
+function dataKey(){const w=inspecting()?'sub:'+inspecting():whoKey();return w=='main'?'d':'d:'+w}
+const dbGet=k=>new Promise((ok,no)=>{if(!db)return ok(mem[k]);const r=db.transaction('k').objectStore('k').get(k);r.onsuccess=()=>ok(r.result);r.onerror=no});
+const dbPut=(k,v)=>{if(!db){mem[k]=v;return}const t=db.transaction('k','readwrite');t.objectStore('k').put(v,k);t.onabort=()=>alertBox('Save failed.')};
+let chain=Promise.resolve();
+function switchData(){return chain=chain.then(async()=>{const k=dataKey();let v=await dbGet(k);if(!v){const base=(await dbGet('d'))||demo();v=JSON.parse(JSON.stringify(base));if(k!='d'){const code=k.slice(6),map=JSON.parse(localStorage.getItem('msm_site_sub_map_v3')||'{"s1":"482910"}');v.sites=v.sites.filter(x=>map[x.id]==code);const sid=new Set(v.sites.map(x=>x.id));v.rooms=v.rooms.filter(x=>sid.has(x.siteId));const rid=new Set(v.rooms.map(x=>x.id));v.defects=v.defects.filter(x=>rid.has(x.roomId));v.mats=v.mats.filter(x=>sid.has(x.siteId));v.workers=v.workers.filter(x=>sid.has(x.siteId));const wid=new Set(v.workers.map(x=>x.id)),mid=new Set(v.mats.map(x=>x.id));v.logs=v.logs.filter(x=>wid.has(x.ref));v.moves=v.moves.filter(x=>mid.has(x.ref));const keepRef=new Set([...sid,...rid,...v.defects.map(x=>x.id)]);v.photos=v.photos.filter(x=>keepRef.has(x.ref));v.co={name:'My Company'};delete v.menu;delete v.hidden}if(!inspecting())dbPut(k,v)}
+if(k!='d'){const br=JSON.parse(localStorage.getItem('msm_scope_branding_v2')||'{}')[k.slice(2)];if(br)v.co={...v.co,...br}}D=v;DK=k;window.D=D;room=null;nv={};sync();draw()}).catch(()=>alertBox('Could not load data for this ID.'))}
+function save(){if(inspecting()){switchData().then(()=>alertBox('View only: this is a sub-admin dashboard. Changes were not saved.'));return}sync();window.D=D;try{dbPut(DK,D)}catch(e){alertBox('Save failed.')}draw()}
 const dlg=$('dialog');
 function alertBox(m){dlg.innerHTML=`<p>${esc(m)}</p><button type="button" onclick="this.closest('dialog').close()">Close</button>`;dlg.open||dlg.showModal()}
 function ask(m,fn){dlg.innerHTML=`<p>${esc(m)}</p><button type="button" id="y" class="p">Confirm</button><button type="button" id="x">Cancel</button>`;dlg.showModal();$('#y').onclick=()=>{dlg.close();fn()};$('#x').onclick=()=>dlg.close()}
@@ -511,6 +517,7 @@ else r.tasks[k].forEach(t=>{if(on){t.prev=t.s;t.s='done'}else{t.s=t.prev||'';del
 const go=()=>{if(next=='done')all(true);else if(was=='done')all(false);r.mark={...r.mark,[k]:next=='done'?'':next};r.upd=Date.now();save()};
 was=='done'?ask('Reopen this room?',go):go()};
 const stack=[];let popped=false;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&inspecting()&&!['tab','open','pick','pickSec','pickLevel','back','openNb','openNbMode','nbPdf','nbPdfMode'].includes(b.dataset.a)){e.preventDefault();e.stopImmediatePropagation();alertBox('View only. Main Admin cannot change a sub-admin dashboard.')}},true);
 function prev(){const x=stack.pop();if(!x)return;({tab,room,nv}=x);if(room&&!cur())room=null;draw();scrollTo(0,0)}
 function goBack(){if(!stack.length)return;popped=false;if(history.state){history.back();setTimeout(()=>{if(!popped)prev()},300)}else prev()}
 addEventListener('popstate',()=>{popped=true;prev()});
@@ -560,7 +567,7 @@ load();
   const getTeam=()=>readJson(TEAM_KEY,[]);
   const setTeam=t=>writeJson(TEAM_KEY,t);
   function getSession(){try{const r=sessionStorage.getItem(SESS_KEY);return r?JSON.parse(r):null;}catch(e){return null;}}
-  function setSession(s){try{if(s)sessionStorage.setItem(SESS_KEY,JSON.stringify(s));else sessionStorage.removeItem(SESS_KEY);}catch(e){}try{room=null;tab='Dashboard';nv={};stack.length=0;draw()}catch(e){}}
+  function setSession(s){try{if(s)sessionStorage.setItem(SESS_KEY,JSON.stringify(s));else sessionStorage.removeItem(SESS_KEY);}catch(e){}try{room=null;tab='Dashboard';nv={};stack.length=0;switchData().then(()=>setTimeout(refreshPanels,100))}catch(e){}}
   function getSiteMap(){const m=readJson(MAP_KEY,null);if(m)return m;const seed={s1:'482910'};writeJson(MAP_KEY,seed);return seed;}
   const setSiteMap=m=>writeJson(MAP_KEY,m);
   function getInspectedSub(){try{return sessionStorage.getItem(VIEW_KEY)||'';}catch(e){return '';}}
@@ -592,12 +599,10 @@ load();
     const s=getSession(),sites=window.D?.sites||[],map=getSiteMap();
     if(!s)return new Set();
     if(s.type==='main'){
-      const ins=getInspectedSub();
-      if(ins)return new Set(sites.filter(st=>map[st.id]===ins).map(st=>st.id));
-      return new Set(sites.map(st=>st.id));
+            return new Set(sites.map(st=>st.id));
     }
-    if(s.type==='sub'){
-      return new Set(sites.filter(st=>map[st.id]===s.subCode).map(st=>st.id));
+    if(s.type==='sub'||(s.type==='team'&&s.subCode&&s.subCode!=='main')){
+      return new Set(sites.map(st=>st.id));
     }
     if(s.type==='team'){
       const assigned=Array.isArray(s.siteIds)?s.siteIds.map(String):[];
@@ -684,7 +689,7 @@ load();
     if(!main||document.getElementById('msmTeamCard'))return;
     const isMainOwner=(subCode==='main');
     const allSites=(window.D?.sites||[]);
-    const sites=isMainOwner?allSites:allSites.filter(st=>getSiteMap()[st.id]===subCode);
+    const sites=allSites;
     const team=getTeam().filter(u=>(u.ownerSubCode||'main')===subCode);
     const card=document.createElement('div');card.className='card';card.id='msmTeamCard';
     card.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">${esc(title)}</h3><small>Owner: <code>${esc(subCode)}</code></small></div>
@@ -707,7 +712,7 @@ load();
       const all=getTeam();
       if(all.some(u=>u.userId===userId)){msg.textContent='User ID already exists.';return;}
       const mapNow=getSiteMap();
-      const scopedSiteIds=(subCode==='main')?siteIds:siteIds.filter(sid=>mapNow[sid]===subCode);
+      const scopedSiteIds=siteIds;
       all.push({id:'tm_'+id(),name:name||userId,role,userId,pass,ownerSubCode:subCode,siteIds:scopedSiteIds});
       setTeam(all);refreshPanels();
     };
@@ -725,7 +730,7 @@ load();
         <p><small>যার নামে ক্লিক করবেন, <b>Apply Selected Dashboard</b> চাপলে তার ড্যাশবোর্ড সক্রিয় হবে।</small></p>
         <div class="sub-roster">${a.subs.map(sub=>{
           const sC=sites.filter(st=>map[st.id]===sub.code).length,rC=rooms.filter(r=>map[r.siteId]===sub.code).length,tC=allTeam.filter(u=>u.ownerSubCode===sub.code).length;
-          return `<button type="button" class="sub-pill ${pendingSubCode===sub.code?'active':''}" data-pick-sub="${esc(sub.code)}"><b>${esc(sub.name)}</b><small>Code: ${esc(sub.code)} · ${sC} site(s), ${rC} room(s), ${tC} team</small></button>`;
+          return `<button type="button" class="sub-pill ${pendingSubCode===sub.code?'active':''}" data-pick-sub="${esc(sub.code)}"><b>${esc(sub.name)}</b><small>Code: ${esc(sub.code)} · ${tC} team</small></button>`;
         }).join('')}</div>
         <div class="sub-bar">
           <button type="button" class="p" id="btnApplySub">Apply Selected Dashboard</button>
@@ -733,8 +738,8 @@ load();
         </div>`;
       main.appendChild(card);
       card.querySelectorAll('[data-pick-sub]').forEach(b=>b.onclick=()=>{pendingSubCode=b.dataset.pickSub;refreshPanels();});
-      card.querySelector('#btnApplySub').onclick=()=>{if(!pendingSubCode)return;setInspectedSub(pendingSubCode);nv={};room=null;draw();refreshPanels();};
-      card.querySelector('#btnMainDash').onclick=()=>{pendingSubCode='';setInspectedSub('');nv={};room=null;draw();refreshPanels();};
+      card.querySelector('#btnApplySub').onclick=()=>{if(!pendingSubCode)return;setInspectedSub(pendingSubCode);nv={};room=null;switchData().then(refreshPanels);};
+      card.querySelector('#btnMainDash').onclick=()=>{pendingSubCode='';setInspectedSub('');nv={};room=null;switchData().then(refreshPanels);};
     }
 
     if(!isAdminPanelTab())return;
@@ -788,6 +793,7 @@ load();
     }
     applyScopedDashboard();
   }
+  window.msmRefresh=refreshPanels;
   function handleLogin(e){
     if(e){e.preventDefault();e.stopPropagation();}
     if(busy)return false;busy=true;
@@ -883,7 +889,7 @@ load();
     const s=getSess();
     if(!s)return 'main';
     if(s.type==='sub')return 'sub:'+(s.subCode||s.subName||'default');
-    if(s.type==='team')return 'team:'+(s.userId||s.name||'default');
+    if(s.type==='team')return s.subCode&&s.subCode!=='main'?'sub:'+s.subCode:'main';
     const ins=readS(VIEW_KEY);
     if(ins)return 'sub:'+ins;
     return 'main';
@@ -918,7 +924,7 @@ load();
     all[key]=next;
     writeJ(BRAND_KEY,all);
     writeJ(LEGACY_KEY,all);
-    if(key==='main' && window.D){
+    if(window.D){
       window.D.co=Object.assign({},window.D.co||{},next);
     }
   }
