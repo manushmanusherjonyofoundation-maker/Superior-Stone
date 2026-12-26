@@ -242,7 +242,8 @@ function triggerPrintOrFallback(htmlContent, docTitle='Marble Site Report'){
 }
 
 function openPrintFallback(htmlContent, docTitle){
-  const safeHtml=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(docTitle)}</title><style>body{font:13px/1.45 system-ui,sans-serif;margin:16px;color:#111}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}th{background:#e8f1fb}.bar{position:sticky;top:0;background:#12284b;color:#fff;padding:10px 12px;display:flex;gap:8px;align-items:center;justify-content:space-between;margin:-16px -16px 14px}button{font:inherit;padding:8px 12px;border-radius:6px;border:0;background:#fff;color:#12284b;font-weight:700;cursor:pointer}@media print{.bar{display:none}}</style></head><body><div class="bar"><span>Save as PDF via Share / Print</span><button onclick="window.print()">Print / PDF</button></div>${htmlContent}<style>
+  const safeHtml=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(docTitle)}</title><style>body{font:13px/1.45 system-ui,sans-serif;margin:16px;color:#111}table{width:100%;border-collapse:collapse;margin:10px 0}th,td{border:1px solid #999;padding:6px;text-align:left;vertical-align:top}th{background:#e8f1fb}.bar{position:sticky;top:0;background:#12284b;color:#fff;padding:10px 12px;display:flex;gap:8px;align-items:center;justify-content:space-between;margin:-16px -16px 14px}button{font:inherit;padding:8px 12px;border-radius:6px;border:0;background:#fff;color:#12284b;font-weight:700;cursor:pointer}@media print{.bar{display:none}}</style></head><body><div class="bar"><span>Save as PDF via Share / Print</span><button onclick="window.print()">Print / PDF</button></div>${htmlContent}
+<style>
 #authGate{position:fixed;inset:0;z-index:9999;background:var(--bg,#f6f9fd);color:var(--t,#172238);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
 #authGate.hidden{display:none}
 .auth-box{width:min(480px,100%);background:var(--c,#fff);border:1px solid var(--l,#cfdcee);border-top:5px solid #12284b;border-radius:10px;padding:18px;box-shadow:0 12px 32px rgba(0,0,0,.14)}
@@ -250,6 +251,8 @@ function openPrintFallback(htmlContent, docTitle){
 .auth-err{color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;padding:8px 10px;border-radius:6px;font-size:13px;margin:8px 0;display:none}
 .auth-ok{color:#15803d;background:#f0fdf4;border:1px solid #bbf7d0;padding:8px 10px;border-radius:6px;font-size:13px;margin:8px 0;display:none}
 .auth-pill{display:inline-block;font-family:ui-monospace,monospace;background:var(--s,#e8f1fb);padding:2px 7px;border-radius:5px;font-weight:700}
+.auth-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--l)}
+.auth-row-actions{display:flex;gap:4px;flex-wrap:wrap}
 </style>
 <div id="authGate">
   <div class="auth-box">
@@ -257,14 +260,14 @@ function openPrintFallback(htmlContent, docTitle){
     <p style="margin:0 0 10px;font-size:13px;opacity:.8">Main Code: <span class="auth-pill" id="authCodeHint">999000</span> · Main User: <span class="auth-pill" id="authUserHint">main_admin</span></p>
     <div id="authErr" class="auth-err"></div>
     <div id="authOk" class="auth-ok"></div>
-    <form id="authCodeForm" style="margin-bottom:12px">
-      <label>6-Digit Code (Main / Sub-Admin)<input id="authCode" inputmode="numeric" maxlength="6" placeholder="999000" required></label>
+    <form id="authCodeForm" style="margin-bottom:12px" autocomplete="off">
+      <label>6-Digit Code (Main / Sub-Admin)<input id="authCode" inputmode="numeric" maxlength="6" placeholder="999000" autocomplete="one-time-code" required></label>
       <button type="submit" class="p" style="width:100%">Login with Code</button>
     </form>
-    <form id="authUserForm">
+    <form id="authUserForm" autocomplete="off">
       <div class="auth-grid">
-        <label>Username<input id="authUser" placeholder="main_admin" required></label>
-        <label>Password<input id="authPass" type="password" placeholder="1234" required></label>
+        <label>Username<input id="authUser" placeholder="main_admin" autocomplete="username" required></label>
+        <label>Password<input id="authPass" type="password" placeholder="1234" autocomplete="current-password" required></label>
       </div>
       <button type="submit" style="width:100%">Login with Username & Password</button>
     </form>
@@ -287,7 +290,18 @@ function openPrintFallback(htmlContent, docTitle){
     };
   }
   function readDb(){
-    try{const r=localStorage.getItem(DB_KEY);if(r){const p=JSON.parse(r);if(p&&p.mainAdmin)return p;}}catch(e){}
+    try{
+      const r=localStorage.getItem(DB_KEY);
+      if(r){
+        const p=JSON.parse(r);
+        if(p&&p.mainAdmin){
+          p.workspaces=Array.isArray(p.workspaces)?p.workspaces:[];
+          p.team=Array.isArray(p.team)?p.team:[];
+          p.logs=Array.isArray(p.logs)?p.logs:[];
+          return p;
+        }
+      }
+    }catch(e){}
     return initAuthDb();
   }
   let ADB=readDb();
@@ -313,12 +327,13 @@ function openPrintFallback(htmlContent, docTitle){
     if(s){gate.classList.add('hidden');injectHeaderAndSettings(s);}
     else{gate.classList.remove('hidden');}
   }
+  function escA(v){return String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
   function injectHeaderAndSettings(s){
     const hdr=document.querySelector('header');
     if(hdr && !document.getElementById('authLogoutBtn')){
       const sp=document.createElement('span');
       sp.style.cssText='margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:600';
-      sp.innerHTML=`<span>${s.role}: ${s.username}</span><button type="button" id="authLogoutBtn" style="padding:4px 8px;font-size:12px">Logout</button>`;
+      sp.innerHTML=`<span>${escA(s.role)}: ${escA(s.username)}</span><button type="button" id="authLogoutBtn" style="padding:4px 8px;font-size:12px">Logout</button>`;
       hdr.appendChild(sp);
       document.getElementById('authLogoutBtn').onclick=()=>{addAuthLog('logout',s.username);writeSess(null);location.reload();};
     }
@@ -328,13 +343,14 @@ function openPrintFallback(htmlContent, docTitle){
       card.className='card';card.id='msmAccountCard';
       const isMain=s.role==='main_admin';
       const isSub=s.role==='sub_admin';
+      const wsTeam=ADB.team.filter(m=>m.workspace_id===s.workspace_id);
       card.innerHTML=`<h3>Account & Access Control</h3>
       ${isMain?`<form id="mainCredForm" style="margin-bottom:12px">
         <div class="auth-grid">
-          <label>Main 6-Digit Code<input id="mcCode" maxlength="6" inputmode="numeric" value="${ADB.mainAdmin.code}" required></label>
-          <label>Main Username<input id="mcUser" value="${ADB.mainAdmin.username}" required></label>
+          <label>Main 6-Digit Code<input id="mcCode" maxlength="6" inputmode="numeric" value="${escA(ADB.mainAdmin.code)}" required></label>
+          <label>Main Username<input id="mcUser" value="${escA(ADB.mainAdmin.username)}" required></label>
         </div>
-        <label>Main Password<input id="mcPass" type="text" value="${ADB.mainAdmin.password}" required></label>
+        <label>Main Password<input id="mcPass" type="text" value="${escA(ADB.mainAdmin.password)}" required></label>
         <button type="submit" class="p">Save Main Credentials</button>
       </form>
       <h4>Sub-Admins & Codes</h4>
@@ -345,8 +361,11 @@ function openPrintFallback(htmlContent, docTitle){
         </div>
         <button type="submit">Add Sub-Admin</button>
       </form>
-      <div id="subList">${ADB.workspaces.map(w=>`<div style="padding:6px 0;border-bottom:1px solid var(--l)"><b>${w.name}</b> · <span class="auth-pill">${w.code}</span></div>`).join('')}</div>`:''}
-      ${isSub?`<p><small>Workspace: <b>${s.workspace_id}</b></small></p>
+      <div id="subList">${ADB.workspaces.map(w=>`<div class="auth-row"><div><b>${escA(w.name)}</b> · <span class="auth-pill">${escA(w.code)}</span></div><div class="auth-row-actions"><button type="button" data-edit-sub="${escA(w.id)}">Edit</button><button type="button" data-del-sub="${escA(w.id)}">Delete</button></div></div>`).join('')||'<small>No sub-admins.</small>'}</div>
+      <h4 style="margin-top:14px">Team Accounts (Supervisor / Worker)</h4>
+      <div id="mainTeamList">${ADB.team.map(m=>{const ws=ADB.workspaces.find(w=>w.id===m.workspace_id);return `<div class="auth-row"><div><b>${escA(m.username)}</b> · <small>${escA(m.role)} · ${escA(ws?ws.name:m.workspace_id)}</small></div><div class="auth-row-actions"><button type="button" data-edit-tm="${escA(m.id)}">Edit</button><button type="button" data-del-tm="${escA(m.id)}">Delete</button></div></div>`;}).join('')||'<small>No team accounts.</small>'}</div>
+      <div style="margin-top:12px"><button type="button" id="resetAuthDefaultsBtn">Reset Auth Defaults</button></div>`:''}
+      ${isSub?`<p><small>Workspace: <b>${escA(s.workspace_id)}</b></small></p>
       <form id="addTeamForm" style="margin-bottom:8px">
         <div class="auth-grid">
           <label>Username<input id="tmUser" required></label>
@@ -354,10 +373,13 @@ function openPrintFallback(htmlContent, docTitle){
         </div>
         <label>Role<select id="tmRole"><option value="supervisor">supervisor</option><option value="worker">worker</option></select></label>
         <button type="submit" class="p">Add Team Member</button>
-      </form>`:''}
+      </form>
+      <h4>Workspace Team Accounts</h4>
+      <div id="subTeamList">${wsTeam.map(m=>`<div class="auth-row"><div><b>${escA(m.username)}</b> · <small>${escA(m.role)}</small></div><div class="auth-row-actions"><button type="button" data-edit-tm="${escA(m.id)}">Edit</button><button type="button" data-del-tm="${escA(m.id)}">Delete</button></div></div>`).join('')||'<small>No team members in this workspace.</small>'}</div>`:''}
       <h4>Activity Logs</h4>
-      <div style="max-height:180px;overflow:auto;font-size:12px">${ADB.logs.slice(0,25).map(l=>`<div style="padding:4px 0;border-bottom:1px solid var(--l)"><b>${l.action}</b> · ${l.actor} (${l.role}) · ${l.detail} · ${l.before} → ${l.after}</div>`).join('')||'<small>No logs yet.</small>'}</div>`;
+      <div style="max-height:180px;overflow:auto;font-size:12px">${ADB.logs.slice(0,25).map(l=>`<div style="padding:4px 0;border-bottom:1px solid var(--l)"><b>${escA(l.action)}</b> · ${escA(l.actor)} (${escA(l.role)}) · ${escA(l.detail)} · ${escA(l.before)} → ${escA(l.after)}</div>`).join('')||'<small>No logs yet.</small>'}</div>`;
       main.appendChild(card);
+
       const mcf=document.getElementById('mainCredForm');
       if(mcf)mcf.onsubmit=e=>{
         e.preventDefault();
@@ -372,25 +394,111 @@ function openPrintFallback(htmlContent, docTitle){
         addAuthLog('main_creds_updated','Main admin updated',before,`${user}/${code}`);
         alert('Main credentials updated.');location.reload();
       };
+
       const asf=document.getElementById('addSubForm');
       if(asf)asf.onsubmit=e=>{
         e.preventDefault();
         const name=document.getElementById('subName').value.trim();
         const code=document.getElementById('subCode').value.trim();
         if(!/^\d{6}$/.test(code))return alert('Code must be 6 digits.');
-        const id='ws_sub_'+(ADB.workspaces.length+1);
+        const id='ws_sub_'+Date.now().toString(36);
         ADB.workspaces.push({id,name,code});writeDb();
         addAuthLog('sub_admin_created',`${name} (${code})`,'-','active');
         location.reload();
       };
+
+      card.querySelectorAll('[data-edit-sub]').forEach(btn=>{
+        btn.onclick=()=>{
+          const wid=btn.getAttribute('data-edit-sub');
+          const ws=ADB.workspaces.find(w=>w.id===wid);
+          if(!ws)return;
+          const name=prompt('Sub-Admin Name:',ws.name);
+          if(name===null)return;
+          const code=prompt('6-Digit Code:',ws.code);
+          if(code===null)return;
+          const cleanName=name.trim()||ws.name;
+          const cleanCode=code.trim();
+          if(!/^\d{6}$/.test(cleanCode))return alert('Code must be 6 digits.');
+          const before=`${ws.name}/${ws.code}`;
+          ws.name=cleanName;ws.code=cleanCode;
+          writeDb();
+          addAuthLog('sub_admin_updated',wid,before,`${cleanName}/${cleanCode}`);
+          location.reload();
+        };
+      });
+
+      card.querySelectorAll('[data-del-sub]').forEach(btn=>{
+        btn.onclick=()=>{
+          const wid=btn.getAttribute('data-del-sub');
+          const ws=ADB.workspaces.find(w=>w.id===wid);
+          if(!ws)return;
+          if(!confirm(`Delete ${ws.name} and its team accounts?`))return;
+          const before=`${ws.name}/${ws.code}`;
+          ADB.workspaces=ADB.workspaces.filter(w=>w.id!==wid);
+          ADB.team=ADB.team.filter(m=>m.workspace_id!==wid);
+          writeDb();
+          addAuthLog('sub_admin_deleted',wid,before,'deleted');
+          location.reload();
+        };
+      });
+
       const atf=document.getElementById('addTeamForm');
       if(atf)atf.onsubmit=e=>{
         e.preventDefault();
         const username=document.getElementById('tmUser').value.trim();
         const password=document.getElementById('tmPass').value.trim();
         const role=document.getElementById('tmRole').value;
-        ADB.team.push({id:'u_'+Date.now(),workspace_id:s.workspace_id,username,password,role});writeDb();
+        if(!username||!password)return;
+        ADB.team.push({id:'u_'+Date.now().toString(36),workspace_id:s.workspace_id,username,password,role});
+        writeDb();
         addAuthLog('team_added',`${role}:${username}`,'-','active');
+        location.reload();
+      };
+
+      card.querySelectorAll('[data-edit-tm]').forEach(btn=>{
+        btn.onclick=()=>{
+          const uid=btn.getAttribute('data-edit-tm');
+          const m=ADB.team.find(x=>x.id===uid);
+          if(!m)return;
+          const username=prompt('Username:',m.username);
+          if(username===null)return;
+          const password=prompt('Password:',m.password);
+          if(password===null)return;
+          const role=prompt('Role (supervisor / worker):',m.role);
+          if(role===null)return;
+          const cleanU=username.trim()||m.username;
+          const cleanP=password.trim()||m.password;
+          const cleanR=(role.trim()==='supervisor'?'supervisor':'worker');
+          const before=`${m.role}:${m.username}`;
+          m.username=cleanU;m.password=cleanP;m.role=cleanR;
+          writeDb();
+          addAuthLog('team_updated',uid,before,`${cleanR}:${cleanU}`);
+          location.reload();
+        };
+      });
+
+      card.querySelectorAll('[data-del-tm]').forEach(btn=>{
+        btn.onclick=()=>{
+          const uid=btn.getAttribute('data-del-tm');
+          const m=ADB.team.find(x=>x.id===uid);
+          if(!m)return;
+          if(!confirm(`Delete account ${m.username}?`))return;
+          const before=`${m.role}:${m.username}`;
+          ADB.team=ADB.team.filter(x=>x.id!==uid);
+          writeDb();
+          addAuthLog('team_deleted',uid,before,'deleted');
+          location.reload();
+        };
+      });
+
+      const rstBtn=document.getElementById('resetAuthDefaultsBtn');
+      if(rstBtn)rstBtn.onclick=()=>{
+        if(!confirm('Reset default Sub-Admins and Team accounts?'))return;
+        const logs=ADB.logs;
+        ADB=initAuthDb();
+        ADB.logs=logs;
+        writeDb();
+        addAuthLog('auth_defaults_reset','Restored default workspaces & team','-','default');
         location.reload();
       };
     }
@@ -425,6 +533,7 @@ function openPrintFallback(htmlContent, docTitle){
   syncGate();
 })();
 </script>
+
 </body></html>`;
   try{
     const blob=new Blob([safeHtml],{type:'text/html'});
@@ -731,187 +840,3 @@ document.onsubmit=e=>{if(e.target.id=='rq'){e.preventDefault();report(Object.fro
 $('#rf').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!['sites','rooms','defects','mats','moves','workers','logs','photos'].every(k=>Array.isArray(d[k]))||!d.co)throw 0;ask('Replace all current data with this backup?',()=>{D=d;room=null;save()})}catch(x){alertBox('This is not a valid backup file.')}e.target.value=''};
 load();
 </script><script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})</script>
-<style>
-#authGate{position:fixed;inset:0;z-index:9999;background:var(--bg,#f6f9fd);color:var(--t,#172238);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
-#authGate.hidden{display:none}
-.auth-box{width:min(480px,100%);background:var(--c,#fff);border:1px solid var(--l,#cfdcee);border-top:5px solid #12284b;border-radius:10px;padding:18px;box-shadow:0 12px 32px rgba(0,0,0,.14)}
-.auth-grid{display:grid;gap:10px;grid-template-columns:1fr 1fr}
-.auth-err{color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;padding:8px 10px;border-radius:6px;font-size:13px;margin:8px 0;display:none}
-.auth-ok{color:#15803d;background:#f0fdf4;border:1px solid #bbf7d0;padding:8px 10px;border-radius:6px;font-size:13px;margin:8px 0;display:none}
-.auth-pill{display:inline-block;font-family:ui-monospace,monospace;background:var(--s,#e8f1fb);padding:2px 7px;border-radius:5px;font-weight:700}
-</style>
-<div id="authGate">
-  <div class="auth-box">
-    <h2 style="margin:0 0 4px">Site Login</h2>
-    <p style="margin:0 0 10px;font-size:13px;opacity:.8">Main Code: <span class="auth-pill" id="authCodeHint">999000</span> · Main User: <span class="auth-pill" id="authUserHint">main_admin</span></p>
-    <div id="authErr" class="auth-err"></div>
-    <div id="authOk" class="auth-ok"></div>
-    <form id="authCodeForm" style="margin-bottom:12px">
-      <label>6-Digit Code (Main / Sub-Admin)<input id="authCode" inputmode="numeric" maxlength="6" placeholder="999000" required></label>
-      <button type="submit" class="p" style="width:100%">Login with Code</button>
-    </form>
-    <form id="authUserForm">
-      <div class="auth-grid">
-        <label>Username<input id="authUser" placeholder="main_admin" required></label>
-        <label>Password<input id="authPass" type="password" placeholder="1234" required></label>
-      </div>
-      <button type="submit" style="width:100%">Login with Username & Password</button>
-    </form>
-  </div>
-</div>
-<script>
-(function(){
-  const AUTH_KEY='msm_auth_v1';
-  const DB_KEY='msm_auth_db_v1';
-  function initAuthDb(){
-    return {
-      mainAdmin:{username:'main_admin',password:'1234',code:'999000'},
-      workspaces:[{id:'ws_sub_1',name:'Sub-Admin 1',code:'482910'},{id:'ws_sub_2',name:'Sub-Admin 2',code:'731520'}],
-      team:[
-        {id:'u1',workspace_id:'ws_sub_1',username:'sup_a1',password:'1234',role:'supervisor'},
-        {id:'u2',workspace_id:'ws_sub_1',username:'wrk_a1',password:'1234',role:'worker'},
-        {id:'u3',workspace_id:'ws_sub_2',username:'wrk_b1',password:'1234',role:'worker'}
-      ],
-      logs:[]
-    };
-  }
-  function readDb(){
-    try{const r=localStorage.getItem(DB_KEY);if(r){const p=JSON.parse(r);if(p&&p.mainAdmin)return p;}}catch(e){}
-    return initAuthDb();
-  }
-  let ADB=readDb();
-  function writeDb(){try{localStorage.setItem(DB_KEY,JSON.stringify(ADB));}catch(e){}}
-  function readSess(){try{return JSON.parse(sessionStorage.getItem(AUTH_KEY)||'null');}catch(e){return null;}}
-  function writeSess(s){try{if(s)sessionStorage.setItem(AUTH_KEY,JSON.stringify(s));else sessionStorage.removeItem(AUTH_KEY);}catch(e){}}
-  function addAuthLog(action,detail,before='-',after='-'){
-    const s=readSess()||{role:'guest',username:'guest'};
-    ADB.logs.unshift({at:new Date().toISOString(),actor:s.username,role:s.role,action,detail,before,after});
-    ADB.logs=ADB.logs.slice(0,200);
-    writeDb();
-  }
-  function showMsg(id,msg){
-    const e=document.getElementById('authErr'),o=document.getElementById('authOk');
-    e.style.display=o.style.display='none';
-    const el=document.getElementById(id);el.textContent=msg;el.style.display='block';
-  }
-  function syncGate(){
-    const s=readSess();
-    const gate=document.getElementById('authGate');
-    document.getElementById('authCodeHint').textContent=ADB.mainAdmin.code;
-    document.getElementById('authUserHint').textContent=ADB.mainAdmin.username;
-    if(s){gate.classList.add('hidden');injectHeaderAndSettings(s);}
-    else{gate.classList.remove('hidden');}
-  }
-  function injectHeaderAndSettings(s){
-    const hdr=document.querySelector('header');
-    if(hdr && !document.getElementById('authLogoutBtn')){
-      const sp=document.createElement('span');
-      sp.style.cssText='margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:600';
-      sp.innerHTML=`<span>${s.role}: ${s.username}</span><button type="button" id="authLogoutBtn" style="padding:4px 8px;font-size:12px">Logout</button>`;
-      hdr.appendChild(sp);
-      document.getElementById('authLogoutBtn').onclick=()=>{addAuthLog('logout',s.username);writeSess(null);location.reload();};
-    }
-    const main=document.querySelector('main');
-    if(main && !document.getElementById('msmAccountCard') && document.body.innerHTML.includes('Edit company profile')){
-      const card=document.createElement('div');
-      card.className='card';card.id='msmAccountCard';
-      const isMain=s.role==='main_admin';
-      const isSub=s.role==='sub_admin';
-      card.innerHTML=`<h3>Account & Access Control</h3>
-      ${isMain?`<form id="mainCredForm" style="margin-bottom:12px">
-        <div class="auth-grid">
-          <label>Main 6-Digit Code<input id="mcCode" maxlength="6" inputmode="numeric" value="${ADB.mainAdmin.code}" required></label>
-          <label>Main Username<input id="mcUser" value="${ADB.mainAdmin.username}" required></label>
-        </div>
-        <label>Main Password<input id="mcPass" type="text" value="${ADB.mainAdmin.password}" required></label>
-        <button type="submit" class="p">Save Main Credentials</button>
-      </form>
-      <h4>Sub-Admins & Codes</h4>
-      <form id="addSubForm" style="margin-bottom:8px">
-        <div class="auth-grid">
-          <label>Name<input id="subName" placeholder="Sub-Admin 3" required></label>
-          <label>6-Digit Code<input id="subCode" maxlength="6" inputmode="numeric" placeholder="551029" required></label>
-        </div>
-        <button type="submit">Add Sub-Admin</button>
-      </form>
-      <div id="subList">${ADB.workspaces.map(w=>`<div style="padding:6px 0;border-bottom:1px solid var(--l)"><b>${w.name}</b> · <span class="auth-pill">${w.code}</span></div>`).join('')}</div>`:''}
-      ${isSub?`<p><small>Workspace: <b>${s.workspace_id}</b></small></p>
-      <form id="addTeamForm" style="margin-bottom:8px">
-        <div class="auth-grid">
-          <label>Username<input id="tmUser" required></label>
-          <label>Password<input id="tmPass" required></label>
-        </div>
-        <label>Role<select id="tmRole"><option value="supervisor">supervisor</option><option value="worker">worker</option></select></label>
-        <button type="submit" class="p">Add Team Member</button>
-      </form>`:''}
-      <h4>Activity Logs</h4>
-      <div style="max-height:180px;overflow:auto;font-size:12px">${ADB.logs.slice(0,25).map(l=>`<div style="padding:4px 0;border-bottom:1px solid var(--l)"><b>${l.action}</b> · ${l.actor} (${l.role}) · ${l.detail} · ${l.before} → ${l.after}</div>`).join('')||'<small>No logs yet.</small>'}</div>`;
-      main.appendChild(card);
-      const mcf=document.getElementById('mainCredForm');
-      if(mcf)mcf.onsubmit=e=>{
-        e.preventDefault();
-        const code=document.getElementById('mcCode').value.trim();
-        const user=document.getElementById('mcUser').value.trim();
-        const pass=document.getElementById('mcPass').value.trim();
-        if(!/^\d{6}$/.test(code))return alert('Code must be 6 digits.');
-        const before=`${ADB.mainAdmin.username}/${ADB.mainAdmin.code}`;
-        ADB.mainAdmin={username:user,password:pass,code};
-        writeDb();
-        const cur=readSess();writeSess({...cur,username:user});
-        addAuthLog('main_creds_updated','Main admin updated',before,`${user}/${code}`);
-        alert('Main credentials updated.');location.reload();
-      };
-      const asf=document.getElementById('addSubForm');
-      if(asf)asf.onsubmit=e=>{
-        e.preventDefault();
-        const name=document.getElementById('subName').value.trim();
-        const code=document.getElementById('subCode').value.trim();
-        if(!/^\d{6}$/.test(code))return alert('Code must be 6 digits.');
-        const id='ws_sub_'+(ADB.workspaces.length+1);
-        ADB.workspaces.push({id,name,code});writeDb();
-        addAuthLog('sub_admin_created',`${name} (${code})`,'-','active');
-        location.reload();
-      };
-      const atf=document.getElementById('addTeamForm');
-      if(atf)atf.onsubmit=e=>{
-        e.preventDefault();
-        const username=document.getElementById('tmUser').value.trim();
-        const password=document.getElementById('tmPass').value.trim();
-        const role=document.getElementById('tmRole').value;
-        ADB.team.push({id:'u_'+Date.now(),workspace_id:s.workspace_id,username,password,role});writeDb();
-        addAuthLog('team_added',`${role}:${username}`,'-','active');
-        location.reload();
-      };
-    }
-  }
-  document.getElementById('authCodeForm').onsubmit=e=>{
-    e.preventDefault();
-    const code=document.getElementById('authCode').value.trim();
-    if(code===ADB.mainAdmin.code){
-      const sess={role:'main_admin',username:ADB.mainAdmin.username,workspace_id:null};
-      writeSess(sess);addAuthLog('login','Main Admin via code');syncGate();return;
-    }
-    const ws=ADB.workspaces.find(w=>w.code===code);
-    if(!ws)return showMsg('authErr','Invalid 6-digit code.');
-    const sess={role:'sub_admin',username:ws.name,workspace_id:ws.id};
-    writeSess(sess);addAuthLog('login',`Sub-Admin ${ws.name}`);syncGate();
-  };
-  document.getElementById('authUserForm').onsubmit=e=>{
-    e.preventDefault();
-    const u=document.getElementById('authUser').value.trim();
-    const p=document.getElementById('authPass').value.trim();
-    if(u===ADB.mainAdmin.username && p===ADB.mainAdmin.password){
-      const sess={role:'main_admin',username:ADB.mainAdmin.username,workspace_id:null};
-      writeSess(sess);addAuthLog('login','Main Admin via user/pass');syncGate();return;
-    }
-    const m=ADB.team.find(x=>x.username===u && x.password===p);
-    if(!m)return showMsg('authErr','Invalid username or password.');
-    const sess={role:m.role,username:m.username,workspace_id:m.workspace_id};
-    writeSess(sess);addAuthLog('login',`${m.role}:${m.username}`);syncGate();
-  };
-  const mo=new MutationObserver(()=>{const s=readSess();if(s)injectHeaderAndSettings(s);});
-  mo.observe(document.body,{childList:true,subtree:true});
-  syncGate();
-})();
-</script>
-</body></html>
