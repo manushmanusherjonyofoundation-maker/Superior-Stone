@@ -266,7 +266,7 @@ const siteOpts=()=>D.sites.map(s=>[s.id,s.name]);
 function form(title,key,o,done){dlg.innerHTML=`<form><h3>${title}</h3>${F[key].map(([k,l,t='text'])=>{const v=o[k]??'';let c;
 if(Array.isArray(t)||t=='site')c=`<select name="${k}">${opts(t=='site'?siteOpts():t,v)}</select>`;else if(t=='area')c=`<textarea name="${k}">${esc(v)}</textarea>`;else if(t=='file')c=`<input type="file" accept="image/*" name="${k}">`;else c=`<input name="${k}" type="${t}" ${t=='number'?'min="0" step="any"':''} ${k=='pct'?'max="100"':''} value="${esc(v||(t=='date'&&k=='date'?today():v))}">`;return `<label>${l}${c}</label>`}).join('')}<button class="p">Save</button><button type="button" id="x">Cancel</button></form>`;
 dlg.showModal();$('#x').onclick=()=>dlg.close();
-$('form').onsubmit=async e=>{e.preventDefault();for(const [k,,t] of F[key]){const el=e.target.elements[k];if(t=='file'){if(el.files[0])o[k]=await shrink(el.files[0])}else o[k]=t=='number'?Math.max(0,+el.value):el.value}
+$('dialog form').onsubmit=async e=>{e.preventDefault();for(const [k,,t] of F[key]){const el=e.target.elements[k];if(t=='file'){if(el.files[0])o[k]=await shrink(el.files[0])}else o[k]=t=='number'?Math.max(0,+el.value):el.value}
 if('pct'in o){o.pct=Math.min(100,o.pct);if(o.status=='Complete')o.pct=100}dlg.close();done(o);save()}}
 async function shrink(f){const i=await createImageBitmap(f);const s=Math.min(1,1000/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*s));c.height=Math.max(1,Math.round(i.height*s));c.getContext('2d').drawImage(i,0,0,c.width,c.height);if(i.close)i.close();return c.toDataURL('image/jpeg',.75)}
 function own(r){const ownObj=r?.own||{batchTotal:0,batchDone:0};const l=D.defects.filter(d=>d.roomId==r.id),bt=+(ownObj.batchTotal||0),bd=+(ownObj.batchDone||0),total=l.length+bt,done=l.filter(d=>d.status=='Complete').length+Math.min(bd,bt);return{list:l,total,done,left:total-done,pct:total?Math.round(done/total*100):null}}
@@ -380,7 +380,7 @@ return h+`
   ${btn('Export backup','backup','','p')}${btn('Restore backup','restore')}
 </div>`}
 function draw(){const k=[...document.querySelectorAll('header .auth-badge,header .auth-logout')];vis(drawAll);$('header').append(...k)}
-function drawAll(){try{window.D=D;if(room&&!D.rooms.some(r=>r.id==room))room=null;$('header').innerHTML=(D.co.logo?`<img src="${D.co.logo}" alt="">`:'')+esc(D.co.name||'Marble Site Manager');$('nav').innerHTML=MENU.map(t=>btn(mn(t),'tab',t,t==tab?'on':'')).join('');$('main').innerHTML=view();const all=avg(D.rooms.map(rpct));
+function drawAll(){try{window.D=D;if(room&&!D.rooms.some(r=>r.id==room))room=null;$('header').innerHTML=(D.co.logo?`<img src="${D.co.logo}" alt="">`:'')+esc(D.co.name||'Marble Site Manager');$('nav').innerHTML=MENU.map(t=>btn(mn(t),'tab',t,t==tab?'on':'')).join('');$('main').innerHTML=view();if(room&&nv.sec)document.querySelectorAll('main [data-s]').forEach(e=>e.hidden=e.dataset.s!=nv.sec);const all=avg(D.rooms.map(rpct));
 $('footer').innerHTML=`<b>Total work: ${all}% done, ${100-all}% remaining</b><progress max="100" value="${all}" style="accent-color:#7ee0a1"></progress><div>${[['inst',mn('Installation'),'#8fc0ff'],['vp',mn('Apartment'),'#6fe0d3'],['def',mn('Defects'),'#ffb877']].map(([k,l,c])=>{const x=stat(D.rooms,k);return `<span style="color:${c}"><b>${l} ${x.pct}%</b><br>Complete ${x.done}/${x.total}<br>In progress ${x.prog}<br>On hold ${x.hold}</span>`}).join('')}</div>`;$('#bk').hidden=!stack.length;
 const rqForm=$('#rq');
 if(rqForm){
@@ -461,7 +461,8 @@ function reportAll(q){
   }
   triggerPrintOrFallback(h+`<p><b>Remarks:</b> ${esc(q.rem||'')}</p><br><br><table><tr><td height="70">Prepared by: ${esc(q.by||'')}<br><br>Signature and date:</td><td>Checked by:<br><br>Signature and date:</td></tr></table>`,`${c} Report`);
 }
-function addPhoto(v,cam){const [ref,sec]=v.split(':');const i=document.createElement('input');i.type='file';i.accept='image/*';if(cam)i.capture='environment';else i.multiple=true;i.onchange=async()=>{const files=Array.from(i.files||[]);if(!files.length)return;const src=await Promise.all(files.map(shrink));form('Photo details','photo',{},p=>src.forEach(x=>D.photos.push({...p,id:id(),ref,sec,src:x,room:D.rooms.find(r=>r.id==room)?.no||''})))};i.click()}
+function addPhoto(v,cam){const [ref,sec]=v.split(':');document.querySelectorAll('.photo-input').forEach(x=>x.remove());const i=document.createElement('input');i.type='file';i.className='photo-input';i.accept='image/*';if(cam)i.setAttribute('capture','environment');else i.multiple=true;i.style.cssText='position:fixed;left:-999px;opacity:0';document.body.appendChild(i);
+i.onchange=async()=>{const files=Array.from(i.files||[]);if(!files.length)return;const src=[];try{for(const f of files)src.push(await shrink(f))}catch(e){return alertBox('That photo could not be read.')}finally{i.remove()}form('Photo details','photo',{},p=>src.forEach(x=>D.photos.push({...p,id:id(),ref,sec,src:x,room:D.rooms.find(r=>r.id==room)?.no||''})))};i.click()}
 const askText=(label,v,done)=>{dlg.innerHTML=`<form id="ef"><label>${label}<input name="n" value="${esc(v)}" required></label><button class="p">Save</button><button type="button" id="x">Cancel</button></form>`;dlg.showModal();$('#x').onclick=()=>dlg.close();$('#ef').onsubmit=e=>{e.preventDefault();const n=e.target.elements.n.value.trim();dlg.close();if(n){done(n);save()}}};
 const touch=()=>{const r=D.rooms.find(x=>x.id==room);if(r)r.upd=Date.now()};
 const cur=()=>D.rooms.find(x=>x.id==room);
