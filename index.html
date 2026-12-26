@@ -80,10 +80,11 @@ html,body{overflow-x:hidden;max-width:100%}.row{display:flex;justify-content:spa
 .site-checks label{display:inline-flex;gap:5px;align-items:center;margin:0;padding:4px 8px;border:1px solid var(--l);border-radius:6px;font-size:13px}
 .site-checks input{width:auto}
 body{padding-bottom:180px}#bk{bottom:calc(180px + env(safe-area-inset-bottom))}@media print{body{padding:0}}
+#backMain{position:fixed;left:12px;bottom:calc(180px + env(safe-area-inset-bottom));background:#b4530f;color:#fff;border:2px solid #fff;border-radius:24px;padding:12px 18px;font-weight:700;z-index:6}#backMain[hidden]{display:none}@media print{#backMain{display:none}}
 </style></head><body>
 <div id="authGate" style="display:flex">
   <form class="auth-card" id="authForm" novalidate>
-    <h2>Marble Site Manager Login</h2><p><b>Version 8 · 26 Dec 2026</b></p>
+    <h2>Marble Site Manager Login</h2><p><b>Version 9 · 26 Dec 2026</b></p>
     <p><small>Main Admin: <b>main_admin</b> / <b>999000</b> (Pass: <b>1234</b>)<br>Sub-Admins: <b>482910</b>, <b>731520</b> · Team: User ID + Password</small></p>
     <label>Username, 6-Digit Code, or Team User ID<input id="authUser" required autocomplete="username" placeholder="e.g. main_admin or 482910"></label>
     <label>Password (Main Admin & Team Users)<input id="authPass" type="password" autocomplete="current-password" placeholder="1234 for Main Admin"></label>
@@ -96,7 +97,7 @@ body{padding-bottom:180px}#bk{bottom:calc(180px + env(safe-area-inset-bottom))}@
     </div>
   </form>
 </div>
-<header></header><nav></nav><main></main><dialog></dialog><button id="bk" data-a="back" hidden>← Back</button><footer></footer><div id="rep"></div>
+<header></header><nav></nav><button type="button" id="backMain" hidden>⬅ Main Admin</button><main></main><dialog></dialog><button id="bk" data-a="back" hidden>← Back</button><footer></footer><div id="rep"></div>
 <input type="file" id="rf" accept=".json" hidden>
 <script>
 const $=s=>document.querySelector(s),id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6),today=()=>new Date().toLocaleDateString('en-CA');
@@ -385,7 +386,7 @@ return h+`
   <h3>Backup & Restore</h3>
   ${btn('Export backup','backup','','p')}${btn('Restore backup','restore')}
 </div>`}
-function draw(){const k=[...document.querySelectorAll('header .auth-badge,header .auth-logout')];vis(drawAll);$('header').append(...k)}
+function draw(){$('#backMain').hidden=!inspecting();const k=[...document.querySelectorAll('header .auth-badge,header .auth-logout')];vis(drawAll);$('header').append(...k)}
 function drawAll(){try{window.D=D;if(room&&!D.rooms.some(r=>r.id==room))room=null;$('header').innerHTML=(D.co.logo?`<img src="${D.co.logo}" alt="">`:'')+esc(D.co.name||'Marble Site Manager');$('nav').innerHTML=MENU.map(t=>btn(mn(t),'tab',t,t==tab?'on':'')).join('');$('main').innerHTML=view();if(room&&nv.sec)document.querySelectorAll('main [data-s]').forEach(e=>e.hidden=e.dataset.s!=nv.sec);const all=avg(D.rooms.map(rpct));
 $('footer').innerHTML=`<b>Total work: ${all}% done, ${100-all}% remaining</b><progress max="100" value="${all}" style="accent-color:#7ee0a1"></progress><div>${[['inst',mn('Installation'),'#8fc0ff'],['vp',mn('Apartment'),'#6fe0d3'],['def',mn('Defects'),'#ffb877']].map(([k,l,c])=>{const x=stat(D.rooms,k);return `<span style="color:${c}"><b>${l} ${x.pct}%</b><br>Complete ${x.done}/${x.total}<br>In progress ${x.prog}<br>On hold ${x.hold}</span>`}).join('')}</div>`;$('#bk').hidden=!stack.length;
 const rqForm=$('#rq');
@@ -517,6 +518,7 @@ else r.tasks[k].forEach(t=>{if(on){t.prev=t.s;t.s='done'}else{t.s=t.prev||'';del
 const go=()=>{if(next=='done')all(true);else if(was=='done')all(false);r.mark={...r.mark,[k]:next=='done'?'':next};r.upd=Date.now();save()};
 was=='done'?ask('Reopen this room?',go):go()};
 const stack=[];let popped=false;
+$('#backMain').onclick=()=>{try{sessionStorage.removeItem('msm_main_inspect_sub_v3')}catch(e){}tab='Dashboard';nv={};room=null;stack.length=0;switchData().then(()=>setTimeout(()=>window.msmRefresh&&window.msmRefresh(),100))};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&&inspecting()&&!['tab','open','pick','pickSec','pickLevel','back','openNb','openNbMode','nbPdf','nbPdfMode'].includes(b.dataset.a)){e.preventDefault();e.stopImmediatePropagation();alertBox('View only. Main Admin cannot change a sub-admin dashboard.')}},true);
 function prev(){const x=stack.pop();if(!x)return;({tab,room,nv}=x);if(room&&!cur())room=null;draw();scrollTo(0,0)}
 function goBack(){if(!stack.length)return;popped=false;if(history.state){history.back();setTimeout(()=>{if(!popped)prev()},300)}else prev()}
