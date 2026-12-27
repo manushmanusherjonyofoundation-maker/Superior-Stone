@@ -84,7 +84,7 @@ body{padding-bottom:180px}#bk{bottom:calc(180px + env(safe-area-inset-bottom))}@
 header{flex-wrap:wrap}
 </style></head><body>
 <div id="authGate" style="display:flex">
-  <form class="auth-card" id="authForm"><h2>Superior Stone · Site Manager</h2><p><b>Version 15 · Online</b></p><label>Login as<select id="authRole"><option value="main">Main Admin</option><option value="sub">Sub-Admin</option><option value="supervisor">Supervisor</option><option value="worker">Worker</option></select></label><label>User name<input id="authUser" required autocapitalize="none" autocomplete="username"></label><label>Password<input id="authPass" type="password" required autocomplete="current-password"></label><div class="auth-err" id="authErr"></div><button class="p" style="width:100%">Login</button></form>
+  <form class="auth-card" id="authForm"><h2>Superior Stone · Site Manager</h2><p><b>Version 16 · Online</b></p><label>Login as<select id="authRole"><option value="main">Main Admin</option><option value="sub">Sub-Admin</option><option value="supervisor">Supervisor</option><option value="worker">Worker</option></select></label><label>User name<input id="authUser" required autocapitalize="none" autocomplete="username"></label><label>Password<input id="authPass" type="password" required autocomplete="current-password"></label><div class="auth-err" id="authErr"></div><button class="p" style="width:100%">Login</button></form>
 </div>
 <header></header><nav></nav><button type="button" id="backMain" hidden>⬅ Main Admin</button><main></main><dialog></dialog><button id="bk" data-a="back" hidden>← Back</button><footer></footer><div id="rep"></div>
 <input type="file" id="rf" accept=".json" hidden>
@@ -287,7 +287,9 @@ ${o.list.map(d=>`<div class="card"><b>#${d.n}</b> ${esc(d.desc)}<br>${esc(d.loc)
 const h=`<h2>${mn(tab)}</h2>`;
 if(['Installation','Apartment','Defects'].includes(tab)||nv.sec)return drill();
 if(tab=='Dashboard')return h+(warn?`<p class="card">${warn}</p>`:'')+`<div class="g k">${[['Sites',D.sites.length],['Rooms',R.length],['Workers',D.workers.length],['Defects',sum('total')],['Completed',sum('done')],['Remaining',sum('left')],['Overall progress',avg(R.map(rpct))+'%']].map(([l,v])=>`<div class="card">${l}<b>${v}</b></div>`).join('')}</div><h3>Site progress</h3>${D.sites.map(s=>{const p=avg(R.filter(r=>r.siteId==s.id).map(rpct));return `<div class="card">${esc(s.name)}: ${p}%${bar(p)}</div>`}).join('')}
-<h3>Pending work</h3>${table(['Room','Outstanding'],R.filter(r=>rpct(r)<100).map(r=>[btn(esc(r.no),'open',r.id),[r.inst.status!='Complete'&&'Installation',r.vp.status!='Complete'&&'VP',own(r).left&&own(r).left+' defects'].filter(Boolean).join(', ')]))}<h3>Recently updated rooms</h3><div class="g">${[...R].sort((a,b)=>b.upd-a.upd).slice(0,3).map(roomCard).join('')}</div>
+<h3>Pending work</h3>${(()=>{const g=new Map(),num=(x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true});
+for(const r of [...R].sort((x,y)=>num(sname(x.siteId),sname(y.siteId))||num(x.level,y.level)||num(x.no,y.no))){if(rpct(r)>=100)continue;const k=r.siteId+'|'+r.level;g.has(k)||g.set(k,[]);g.get(k).push(r)}
+return [...g.values()].map(l=>`<details class="card"><summary style="cursor:pointer;padding:6px 0"><b>Level ${esc(l[0].level)}</b> · ${l.length} rooms pending${D.sites.length>1?'<br><small>'+esc(sname(l[0].siteId))+'</small>':''}</summary>${l.map(r=>{const n=own(r).left;return `<button type="button" class="row" data-a="open" data-v="${r.id}"><b>Room ${esc(r.no)}</b><span>${[r.inst.status!='Complete'&&'Installation',r.vp.status!='Complete'&&'VP',n&&n+(n>1?' defects':' defect')].filter(Boolean).join(', ')} ›</span></button>`}).join('')}</details>`).join('')||'<p>No pending work.</p>'})()}<h3>Recently updated rooms</h3><div class="g">${[...R].sort((a,b)=>b.upd-a.upd).slice(0,3).map(roomCard).join('')}</div>
 <div class="card" id="dashBreakdown">
   <h3>Work progress breakdown</h3>
   ${(()=>{
