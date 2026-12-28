@@ -84,7 +84,7 @@ body{padding-bottom:180px}#bk{bottom:calc(180px + env(safe-area-inset-bottom))}@
 header{flex-wrap:wrap}
 </style></head><body>
 <div id="authGate" style="display:flex">
-  <form class="auth-card" id="authForm"><h2>Superior Stone · Site Manager</h2><p><b>Version 18 · Online</b></p><label>Login as<select id="authRole"><option value="main">Main Admin</option><option value="sub">Sub-Admin</option><option value="supervisor">Supervisor</option><option value="worker">Worker</option></select></label><label>User name<input id="authUser" required autocapitalize="none" autocomplete="username"></label><label>Password<input id="authPass" type="password" required autocomplete="current-password"></label><div class="auth-err" id="authErr"></div><button class="p" style="width:100%">Login</button></form>
+  <form class="auth-card" id="authForm"><h2>Superior Stone · Site Manager</h2><p><b>Version 19 · Online</b></p><label>Login as<select id="authRole"><option value="main">Main Admin</option><option value="sub">Sub-Admin</option><option value="supervisor">Supervisor</option><option value="worker">Worker</option></select></label><label>User name<input id="authUser" required autocapitalize="none" autocomplete="username"></label><label>Password<input id="authPass" type="password" required autocomplete="current-password"></label><div class="auth-err" id="authErr"></div><button class="p" style="width:100%">Login</button></form>
 </div>
 <header></header><nav></nav><button type="button" id="backMain" hidden>⬅ Main Admin</button><main></main><dialog></dialog><button id="bk" data-a="back" hidden>← Back</button><footer></footer><div id="rep"></div>
 <input type="file" id="rf" accept=".json" hidden>
@@ -602,6 +602,21 @@ try{let p=u.uid==MAIN?{name:'admin',role:'main',owner:'main',active:true}:(await
 if(p&&p.active&&p.owner!='main'&&p.owner!=u.uid){const boss=await fdb.collection('users').doc(p.owner).get().catch(()=>null);if(boss&&boss.data()&&!boss.data().active)p=null}
 const want=window.wantRole;window.wantRole=null;if(!p||!p.active||(want&&want!=p.role)){err(p&&p.active?'Choose the correct role.':'This ID has no access.');return fa.signOut()}
 me={...p,uid:u.uid};sessionStorage.setItem(SKEY,JSON.stringify({type:me.role=='main'?'main':me.role=='sub'?'sub':'team',subCode:me.owner,userId:me.name}));if(me.role!='main')sessionStorage.removeItem(VKEY);err('');$('#authPass').value='';gate.hidden=true;gate.style.display='none';tab='Dashboard';watchUsers();switchData()}catch(x){err('Could not check this ID: '+(x.code||x.message));fa.signOut()}})}
+
+// real PDF file that can be shared to WhatsApp
+const loadJs=u=>new Promise((ok,no)=>{if(document.querySelector(`script[src="${u}"]`))return ok();const e=document.createElement('script');e.src=u;e.crossOrigin='anonymous';e.onload=ok;e.onerror=()=>{e.remove();no(new Error('No internet'))};document.head.append(e)});
+triggerPrintOrFallback=async function(html,title='Report'){
+alertBox('Making the PDF, please wait...');const box=document.createElement('div');box.style.cssText='position:absolute;left:-9999px;top:0;width:760px;padding:24px;background:#fff;color:#111;--s:#e8f1fb;--l:#999;font-size:14px';box.innerHTML=html;document.body.append(box);
+try{await loadJs('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js');await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+await Promise.all([...box.querySelectorAll('img')].map(i=>i.decode().catch(()=>{})));
+const pdf=new jspdf.jsPDF('p','mm','a4'),W=box.offsetWidth,H=box.scrollHeight,P=Math.floor(W*277/190),top=box.getBoundingClientRect().top;
+const cuts=[...box.querySelectorAll('tr,p,figure,h4,table')].map(e=>Math.ceil(e.getBoundingClientRect().bottom-top));
+for(let y=0,n=1;y<H;n++){let end=Math.min(H,y+P);if(end<H){const c=cuts.filter(v=>v>y+P/2&&v<=end);if(c.length)end=Math.max(...c)}
+const cv=await html2canvas(box,{scale:1.6,backgroundColor:'#fff',y:box.offsetTop+y,height:end-y,windowWidth:1000});if(n>1)pdf.addPage();pdf.addImage(cv.toDataURL('image/jpeg',.85),'JPEG',10,10,190,(end-y)*190/W);pdf.setFontSize(9);pdf.text('Page '+n,200,293,{align:'right'});cv.width=0;y=end}
+const file=new File([pdf.output('blob')],title.replace(/[^\w\u0980-\u09ff]+/g,'-')+'-'+today()+'.pdf',{type:'application/pdf'}),url=URL.createObjectURL(file),can=navigator.canShare&&navigator.canShare({files:[file]});
+dlg.className='';dlg.innerHTML=`<p><b>PDF ready</b><br>${esc(file.name)}</p>${can?'<button type="button" class="p" id="ps">Share (WhatsApp)</button>':''}<a id="pd" href="${url}" download="${esc(file.name)}">Save PDF file</a> <button type="button" id="pc">Close</button>`;dlg.open||dlg.showModal();
+if(can)$('#ps').onclick=()=>navigator.share({files:[file]}).catch(()=>{});$('#pc').onclick=()=>dlg.close()}
+catch(e){alertBox('Could not make the PDF. Check the internet and try again.')}finally{box.remove()}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body></html>
