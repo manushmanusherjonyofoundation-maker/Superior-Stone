@@ -84,7 +84,7 @@ body{padding-bottom:180px}#bk{bottom:calc(180px + env(safe-area-inset-bottom))}@
 header{flex-wrap:wrap}
 </style></head><body>
 <div id="authGate" style="display:flex">
-  <form class="auth-card" id="authForm"><h2>Superior Stone · Site Manager</h2><p><b>Version 21 · Online</b></p><label>Login as<select id="authRole"><option value="main">Main Admin</option><option value="sub">Sub-Admin</option><option value="supervisor">Supervisor</option><option value="worker">Worker</option></select></label><label>User name<input id="authUser" required autocapitalize="none" autocomplete="username"></label><label>Password<input id="authPass" type="password" required autocomplete="current-password"></label><div class="auth-err" id="authErr"></div><button class="p" style="width:100%">Login</button></form>
+  <form class="auth-card" id="authForm"><h2>Superior Stone · Site Manager</h2><p><b>Version 23 · Online</b></p><label>Login as<select id="authRole"><option value="main">Main Admin</option><option value="sub">Sub-Admin</option><option value="supervisor">Supervisor</option><option value="worker">Worker</option></select></label><label>User name<input id="authUser" required autocapitalize="none" autocomplete="username"></label><label>Password<input id="authPass" type="password" required autocomplete="current-password"></label><div class="auth-err" id="authErr"></div><button class="p" style="width:100%">Login</button></form>
 </div>
 <header></header><nav></nav><button type="button" id="backMain" hidden>⬅ Main Admin</button><main></main><dialog></dialog><button id="bk" data-a="back" hidden>← Back</button><footer></footer><div id="rep"></div>
 <input type="file" id="rf" accept=".json" hidden>
@@ -111,13 +111,14 @@ const newRoom=(siteId,no)=>({id:id(),siteId,no,inst:{status:'Pending',pct:0},vp:
 const TASKS=['Floor marble','Wall marble','Kitchen top','Vanity top','Countertop'];
 const SEC={inst:'Installation',vp:'Apartment (VP)',def:'Owner Defects'};
 let nv={};
-const levelsAll=sid=>[...new Set([...(D.sites.find(x=>x.id==sid)?.levels||[]),...D.rooms.filter(r=>r.siteId==sid).map(r=>r.level)])].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+const has=(r,k)=>!r.secs||r.secs.includes(k);
+const levelsAll=sid=>{const st=D.sites.find(x=>x.id==sid),k=nv.sec;return[...new Set([...(st?.levels||[]).filter(l=>!k||!(st.off?.[k]||[]).includes(l)),...D.rooms.filter(r=>r.siteId==sid&&(!k||has(r,k))).map(r=>r.level)])].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))};
 const levels=sid=>vis(()=>levelsAll(sid));
 const TS={done:'✅ Done',prog:'🔄 In progress',hold:'⛔ On hold'},WHY=['No material','Quality problem','Waiting for approval','Site not ready','Other'];
 const MENU=['Dashboard','Installation','Apartment','Defects','Sites','Materials','Workers','Reports','Settings'],mn=(k,d=k)=>esc(D.menu?.[k]||d);
 const PANELS=['Sites','Rooms','Workers','Defects','Completed','Remaining','Overall progress'],pn=(k,d=k)=>esc(D.panels?.[k]||d);
 function sync(){SEC.inst=mn('Installation');SEC.vp=mn('Apartment','Apartment (VP)');SEC.def=mn('Defects','Owner Defects');D.stageNames?.forEach((n,i)=>STAGES[i]=n);D.rooms=Array.isArray(D.rooms)?D.rooms:[];D.defects=Array.isArray(D.defects)?D.defects:[];for(const r of D.rooms){r.level=String(r.level||'1').trim()||'1';r.inst=r.inst||{status:'Pending',pct:0};r.vp=r.vp||{status:'Pending',pct:0,result:'Pending',ready:'No'};r.own=r.own||{batchTotal:0,batchDone:0};r.stages=r.stages||{};r.tasks=r.tasks||{};if(!Array.isArray(r.tasks.inst))r.tasks.inst=TASKS.map(n=>({n,done:false}));if(!Array.isArray(r.tasks.vp))r.tasks.vp=TASKS.map(n=>({n,done:false}));
-for(const k of['inst','vp']){const t=r.tasks[k];t.forEach(x=>{x.id=x.id||id();x.s=x.s??(x.done?'done':'');x.done=x.s=='done'});const d=t.filter(x=>x.done).length;r[k].pct=t.length?Math.round(d/t.length*100):0;r[k].status=!d&&!t.some(x=>x.s=='prog')?'Pending':d==t.length?'Complete':'In Progress'}}}
+for(const k of['inst','vp']){if(!has(r,k))r.tasks[k]=[];const t=r.tasks[k];t.forEach(x=>{x.id=x.id||id();x.s=x.s??(x.done?'done':'');x.done=x.s=='done'});const d=t.filter(x=>x.done).length;r[k].pct=t.length?Math.round(d/t.length*100):0;r[k].status=!d&&!t.some(x=>x.s=='prog')?'Pending':d==t.length?'Complete':'In Progress'}}}
 function stat(rs,k){let total=0,done=0,prog=0,hold=0;for(const r of rs)for(const c of k=='all'?['inst','vp','def']:[k]){if(c=='def'){const o=own(r);total+=o.total;done+=o.done;prog+=o.list.filter(x=>x.status=='In Progress').length;hold+=o.list.filter(x=>x.status=='On Hold').length}else{const t=r.tasks[c];total+=t.length;done+=t.filter(x=>x.done).length;prog+=t.filter(x=>x.s=='prog').length;hold+=t.filter(x=>x.s=='hold').length}}const pct=total?Math.round(done/total*100):0;return{total,done,prog,hold,left:total-done,pct,html:`Total ${total}, completed ${done}, remaining ${total-done}<br>In progress ${prog}, on hold ${hold}, ${total?pct+'%':'–'}${bar(pct)}`}}
 const taskBox=(r,k)=>`<p><b>${r[k].status}</b><br>${stat([r],k).html}</p>${r.tasks[k].map((t,i)=>`<div class="card" data-d="${t.done?1:''}"><b>${i+1}. ${esc(t.n)}</b> ${btn('✏️ Edit','renameTask',k+':'+i)}<br>${TS[t.s]||'⬜ Not started'}${t.why?': '+esc(t.why):''}<br>${Object.entries(TS).map(([v,l])=>btn(l,'mark',k+':'+i+':'+v,t.s==v?'p':'')).join('')}<br>${gallery(r.id,'t-'+k+'-'+t.id)} ${btn('Remove task','dropTask',k+':'+i)}</div>`).join('')}${btn('Add task','addTask',k)}`;
 const rstate=(r,k)=>{const x=stat([r],k);return x.total&&x.done==x.total?'done':r.mark?.[k]||''};
@@ -193,7 +194,7 @@ try{return fn()}finally{Object.assign(D,keep);D.sites.forEach((x,i)=>{if(L[i])x.
 function drill(){
   const site=D.sites.find(x=>x.id==nv.site)||(D.sites.length==1?D.sites[0]:null);
   if(!site)return '<h2>Choose a site</h2>'+D.sites.map(x=>`<div class="card">${btn(esc(x.name),'pick',x.id,'p')}</div>`).join('');
-  const rs=D.rooms.filter(r=>r.siteId==site.id);
+  const rs=D.rooms.filter(r=>r.siteId==site.id&&(!nv.sec||has(r,nv.sec)));
   if(!nv.sec)return `<h2>${esc(site.name)}</h2><div class="g">${Object.entries(SEC).map(([k,l])=>`<div class="card c-${k}">${btn(l,'pickSec',k,'p')}<br>${stat(rs,k).html}</div>`).join('')}</div>`;
   if(nv.level===undefined){
     const L=levels(site.id);
@@ -266,8 +267,8 @@ $('dialog form').onsubmit=async e=>{e.preventDefault();for(const [k,,t] of F[key
 if('pct'in o){o.pct=Math.min(100,o.pct);if(o.status=='Complete')o.pct=100}dlg.close();done(o);save()}}
 async function shrink(f){const i=await createImageBitmap(f);const s=Math.min(1,1000/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(i.width*s));c.height=Math.max(1,Math.round(i.height*s));c.getContext('2d').drawImage(i,0,0,c.width,c.height);if(i.close)i.close();return c.toDataURL('image/jpeg',.75)}
 function own(r){const ownObj=r?.own||{batchTotal:0,batchDone:0};const l=D.defects.filter(d=>d.roomId==r.id),bt=+(ownObj.batchTotal||0),bd=+(ownObj.batchDone||0),total=l.length+bt,done=l.filter(d=>d.status=='Complete').length+Math.min(bd,bt);return{list:l,total,done,left:total-done,pct:total?Math.round(done/total*100):null}}
-const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):0;
-const rpct=r=>avg([+r.inst.pct,+r.vp.pct,own(r).pct].filter(v=>v!==null));
+const avg=a=>(a=a.filter(v=>v!=null)).length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):0;
+const rpct=r=>{const v=[has(r,'inst')?+r.inst.pct:null,has(r,'vp')?+r.vp.pct:null,own(r).pct].filter(x=>x!==null);return v.length?avg(v):null};
 const sname=i=>D.sites.find(s=>s.id==i)?.name||'';
 const btn=(l,a,v='',c='')=>`<button type="button" class="${c}" data-a="${a}" data-v="${v}">${l}</button>`;
 const face=(w,n=44)=>w.photo?`<img src="${esc(w.photo)}" alt="" style="width:${n}px;height:${n}px;border-radius:50%;object-fit:cover">`:`<span style="font-size:${n*.7}px">👤</span>`;
@@ -286,9 +287,9 @@ ${o.list.map(d=>`<div class="card" data-d="${d.status=='Complete'?1:''}"><b>#${d
 <div data-s="inst"><h3>Work stages</h3><div class="g">${STAGES.map((n,i)=>{const s=r.stages[i]||{status:'Pending'};return `<div class="card"><b>${i+1}. ${esc(n)}</b> ${btn('✏️','renameStage',i)}<br>${s.status} ${s.date||''}<br>${btn('Update','stage',i)}${gallery(r.id,'s'+i)}</div>`}).join('')}</div></div>${btn('Delete room','dropRoom',r.id)}`}
 const h=`<h2>${mn(tab)}</h2>`;
 if(['Installation','Apartment','Defects'].includes(tab)||nv.sec)return drill();
-if(tab=='Dashboard')return h+(warn?`<p class="card">${warn}</p>`:'')+`<div class="g k">${[['Sites',D.sites.length],['Rooms',R.length],['Workers',D.workers.length],['Defects',sum('total')],['Completed',sum('done')],['Remaining',sum('left')],['Overall progress',avg(R.map(rpct))+'%']].map(([l,v])=>`<div class="card">${l}<b>${v}</b></div>`).join('')}</div><h3>Site progress</h3>${D.sites.map(s=>{const p=avg(R.filter(r=>r.siteId==s.id).map(rpct));return `<div class="card">${esc(s.name)}: ${p}%${bar(p)}</div>`}).join('')}
+if(tab=='Dashboard')return h+(warn?`<p class="card">${warn}</p>`:'')+`<div class="g k">${[['Sites',D.sites.length],['Rooms',new Set(R.map(r=>r.siteId+'|'+r.level+'|'+r.no)).size],['Workers',D.workers.length],['Defects',sum('total')],['Completed',sum('done')],['Remaining',sum('left')],['Overall progress',avg(R.map(rpct))+'%']].map(([l,v])=>`<div class="card">${l}<b>${v}</b></div>`).join('')}</div><h3>Site progress</h3>${D.sites.map(s=>{const p=avg(R.filter(r=>r.siteId==s.id).map(rpct));return `<div class="card">${esc(s.name)}: ${p}%${bar(p)}</div>`}).join('')}
 <h3>Pending work</h3>${(()=>{const g=new Map(),num=(x,y)=>String(x).localeCompare(String(y),undefined,{numeric:true});
-for(const r of [...R].sort((x,y)=>num(sname(x.siteId),sname(y.siteId))||num(x.level,y.level)||num(x.no,y.no))){if(rpct(r)>=100)continue;const k=r.siteId+'|'+r.level;g.has(k)||g.set(k,[]);g.get(k).push(r)}
+for(const r of [...R].sort((x,y)=>num(sname(x.siteId),sname(y.siteId))||num(x.level,y.level)||num(x.no,y.no))){if((rpct(r)??100)>=100)continue;const k=r.siteId+'|'+r.level;g.has(k)||g.set(k,[]);g.get(k).push(r)}
 return [...g.values()].map(l=>`<details class="card"><summary style="cursor:pointer;padding:6px 0"><b>Level ${esc(l[0].level)}</b> · ${l.length} rooms pending${D.sites.length>1?'<br><small>'+esc(sname(l[0].siteId))+'</small>':''}</summary>${l.map(r=>{const n=own(r).left;return `<button type="button" class="row" data-a="openPending" data-v="${r.id}" style="text-align:left;gap:10px"><b>Room ${esc(r.no)}</b><span>${[...['inst','vp'].map(k=>{const t=r.tasks[k].filter(x=>!x.done);return t.length&&SEC[k]+': '+t.map(x=>esc(x.n)).join(', ')}),n&&n+(n>1?' defects':' defect')].filter(Boolean).join('<br>')} ›</span></button>`}).join('')}</details>`).join('')||'<p>No pending work.</p>'})()}<h3>Recently updated rooms</h3><div class="g">${[...R].sort((a,b)=>b.upd-a.upd).slice(0,3).map(roomCard).join('')}</div>
 <div class="card" id="dashBreakdown">
   <h3>Work progress breakdown</h3>
@@ -380,7 +381,7 @@ return h+`
   ${btn('Export backup','backup','','p')}${btn('Restore backup','restore')}
 </div>`}
 function draw(){$('#backMain').hidden=!inspecting();const k=[...document.querySelectorAll('header .auth-badge,header .auth-logout')];vis(drawAll);$('header').append(...k)}
-function drawAll(){try{window.D=D;if(room&&!D.rooms.some(r=>r.id==room))room=null;$('header').innerHTML=(D.co.logo?`<img src="${D.co.logo}" alt="">`:'')+esc(D.co.name||'Marble Site Manager');$('nav').innerHTML=MENU.map(t=>btn(mn(t),'tab',t,t==tab?'on':'')).join('');$('main').innerHTML=view();if(room&&nv.sec)document.querySelectorAll('main [data-s]').forEach(e=>e.hidden=e.dataset.s!=nv.sec);if(room&&nv.pend){const r=D.rooms.find(x=>x.id==room),open={inst:r.inst.pct<100,vp:r.vp.pct<100,def:own(r).left>0};document.querySelectorAll('main section[data-s]').forEach(e=>e.hidden=!open[e.dataset.s]);document.querySelectorAll('main div[data-s],main [data-d="1"]').forEach(e=>e.hidden=true);$('main').insertAdjacentHTML('afterbegin','<p class="card">Showing pending work only '+btn('Show all','showAll','','p')+'</p>')}const all=avg(D.rooms.map(rpct));
+function drawAll(){try{window.D=D;if(room&&!D.rooms.some(r=>r.id==room))room=null;$('header').innerHTML=(D.co.logo?`<img src="${D.co.logo}" alt="">`:'')+esc(D.co.name||'Marble Site Manager');$('nav').innerHTML=MENU.map(t=>btn(mn(t),'tab',t,t==tab?'on':'')).join('');$('main').innerHTML=view();if(room&&!nv.sec){const r=D.rooms.find(x=>x.id==room);document.querySelectorAll('main section[data-s]').forEach(e=>e.hidden=!has(r,e.dataset.s))}if(room&&nv.sec)document.querySelectorAll('main [data-s]').forEach(e=>e.hidden=e.dataset.s!=nv.sec);if(room&&nv.pend){const r=D.rooms.find(x=>x.id==room),open={inst:r.inst.pct<100,vp:r.vp.pct<100,def:own(r).left>0};document.querySelectorAll('main section[data-s]').forEach(e=>e.hidden=!open[e.dataset.s]);document.querySelectorAll('main div[data-s],main [data-d="1"]').forEach(e=>e.hidden=true);$('main').insertAdjacentHTML('afterbegin','<p class="card">Showing pending work only '+btn('Show all','showAll','','p')+'</p>')}const all=avg(D.rooms.map(rpct));
 $('footer').innerHTML=`<b>Total work: ${all}% done, ${100-all}% remaining</b><progress max="100" value="${all}" style="accent-color:#7ee0a1"></progress><div>${[['inst',mn('Installation'),'#8fc0ff'],['vp',mn('Apartment'),'#6fe0d3'],['def',mn('Defects'),'#ffb877']].map(([k,l,c])=>{const x=stat(D.rooms,k);return `<span style="color:${c}"><b>${l} ${x.pct}%</b><br>Complete ${x.done}/${x.total}<br>In progress ${x.prog}<br>On hold ${x.hold}</span>`}).join('')}</div>`;$('#bk').hidden=!stack.length;
 const rqForm=$('#rq');
 if(rqForm){
@@ -449,7 +450,7 @@ function reportAll(q){
       for(const r of R){
         h+=`<h3>Level ${esc(r.level||'1')} · Room ${esc(r.no)}</h3>`;
         const secs=all?['inst','vp','def']:[{Installation:'inst','VP Unit':'vp','Owner Defects':'def'}[c]||['inst','vp','def']].flat();
-        for(const k of secs){
+        for(const k of secs){if(!has(r,k))continue;
           if(k=='def'){const o=own(r);h+=`<h4>Owner defects: ${o.done} of ${o.total} completed, ${o.left} remaining</h4>`+table(['No.','Description','Location','Status','Reported','Completed'],o.list.map(d=>[d.n,esc(d.desc),esc(d.loc),d.status,d.reported||'',d.done||'']));}
           else{h+=`<h4>${SEC[k]}: ${r[k]?.status||'Pending'}, ${r[k]?.pct||0}%</h4>`+table(['Task','Status','Reason'],(r.tasks?.[k]||[]).map(t=>[esc(t.n),TS[t.s]||'Not started',esc(t.why||'')]));}
         }
@@ -590,7 +591,7 @@ function extras(){const main=$('main');if(!me||!main)return;$('#xc')?.remove();
 const h=$('header');if(!h.querySelector('.auth-logout')){const s=document.createElement('span');s.className='auth-badge';s.textContent=me.name+' · '+me.role;const b=document.createElement('button');b.className='auth-logout';b.textContent='Logout';b.onclick=()=>{sessionStorage.removeItem(VKEY);fa.signOut()};h.append(s,b)}
 if(room||!isAdmin()||inspecting())return;const c=document.createElement('div');c.id='xc';c.className='card';
 if(tab=='Dashboard'&&me.role=='main'){const subs=users.filter(u=>u.role=='sub'&&u.active);c.innerHTML='<h3>Sub-Admin Dashboards</h3>'+(subs.map(u=>`<button type="button" class="p" data-see="${u.uid}">${esc(u.name)}</button>`).join('')||'<p>No sub-admins yet.</p>')}
-else if(tab=='Settings'){const roles=me.role=='main'?['sub','supervisor','worker']:['supervisor','worker'];c.innerHTML=`<h3>Login IDs</h3><form id="uf"><label>Role<select name="role">${opts(roles)}</select></label><label>User name (English letters, no spaces)<input name="n" required autocapitalize="none" pattern="[A-Za-z0-9._\\-]+"></label><label>Password (6+ characters)<input name="p" required minlength="6"></label><button class="p">Create ID</button></form>`+users.filter(u=>u.uid!=me.uid).map(u=>`<div class="row-box"><span><b>${esc(u.name)}</b> · ${u.role}${u.owner!=me.owner&&u.role!='sub'?' (sub-admin team)':''}${u.active?'':' · disabled'}</span><button type="button" data-tog="${u.uid}">${u.active?'Disable':'Enable'}</button></div>`).join('')}else return;
+else if(tab=='Settings'){const roles=me.role=='main'?['sub','supervisor','worker']:['supervisor','worker'];c.innerHTML=`<h3>Login IDs</h3><form id="uf"><label>Role<select name="role">${opts(roles)}</select></label><label>User name (English letters, no spaces)<input name="n" required autocapitalize="none" pattern="[A-Za-z0-9._\\-]+"></label><label>Password (6+ characters)<input name="p" required minlength="6"></label><button class="p">Create ID</button></form>`+users.filter(u=>u.uid!=me.uid).map(u=>`<div class="row-box"><span><b>${esc(u.name)}</b> · ${u.role}${u.owner!=me.owner&&u.role!='sub'?' (sub-admin team)':''}${u.active?'':' · disabled'}</span><button type="button" data-tog="${u.uid}">${u.active?'Disable':'Enable'}</button><button type="button" data-rm="${u.uid}">Remove</button></div>`).join('')}else return;
 main.append(c)}
 document.addEventListener('click',e=>{const s=e.target.closest('[data-see]'),t=e.target.closest('[data-tog]');if(s){sessionStorage.setItem(VKEY,s.dataset.see);tab='Dashboard';switchData()}if(t){const u=users.find(x=>x.uid==t.dataset.tog);fdb.collection('users').doc(u.uid).update({active:!u.active}).catch(x=>alertBox(x.code))}});
 document.addEventListener('submit',async e=>{if(e.target.id!='uf')return;e.preventDefault();const f=e.target.elements,role=f.role.value,name=f.n.value.trim().toLowerCase();
@@ -602,10 +603,44 @@ D=empty();sync();draw();
 if(!window.firebase)err('Could not load. Connect to the internet and reopen.');else{firebase.initializeApp(CFG);fa=firebase.auth();fdb=firebase.firestore();fdb.enablePersistence().catch(()=>{});
 fa.onAuthStateChanged(async u=>{if(!u){me=null;unsub&&unsub();unUsers&&unUsers();sessionStorage.removeItem(SKEY);gate.style.display='flex';gate.hidden=false;D=empty();tab='Dashboard';sync();draw();return}
 try{let p=u.uid==MAIN?{name:'admin',role:'main',owner:'main',active:true}:(await fdb.collection('users').doc(u.uid).get()).data();
-if(p&&p.active&&p.owner!='main'&&p.owner!=u.uid){const boss=await fdb.collection('users').doc(p.owner).get().catch(()=>null);if(boss&&boss.data()&&!boss.data().active)p=null}
+if(p&&p.active&&p.owner!='main'&&p.owner!=u.uid){const boss=await fdb.collection('users').doc(p.owner).get().catch(()=>null);if(!boss||!boss.data()||!boss.data().active)p=null}
 const want=window.wantRole;window.wantRole=null;if(!p||!p.active||(want&&want!=p.role)){err(p&&p.active?'Choose the correct role.':'This ID has no access.');return fa.signOut()}
 me={...p,uid:u.uid};sessionStorage.setItem(SKEY,JSON.stringify({type:me.role=='main'?'main':me.role=='sub'?'sub':'team',subCode:me.owner,userId:me.name}));if(me.role!='main')sessionStorage.removeItem(VKEY);err('');$('#authPass').value='';gate.hidden=true;gate.style.display='none';tab='Dashboard';watchUsers();switchData()}catch(x){err('Could not check this ID: '+(x.code||x.message));fa.signOut()}})}
 
+
+const ALL=['inst','vp','def'];
+function dropFrom(r,k){r.secs=(r.secs||ALL).filter(x=>x!=k);const gone=new Set();
+if(k=='def'){D.defects.filter(d=>d.roomId==r.id).forEach(d=>gone.add(d.id));D.defects=D.defects.filter(d=>d.roomId!=r.id);r.own={batchTotal:0,batchDone:0}}
+else{r.tasks[k]=[];r[k]={status:'Pending',pct:0}}
+D.photos=D.photos.filter(p=>!(gone.has(p.ref)||(p.ref==r.id&&(p.sec==k||p.sec.startsWith('t-'+k+'-')||(k=='inst'&&/^s\d/.test(p.sec))))));if(k=='inst')r.stages={};
+if(!r.secs.length){D.rooms=D.rooms.filter(x=>x.id!=r.id);D.photos=D.photos.filter(p=>p.ref!=r.id)}}
+const fullDel=A.dropLevel,delAny=A.del;
+A.dropRoom=i=>{const k=nv.sec;if(!k)return delAny('rooms:'+i);ask(`Delete this room from ${SEC[k]} only?`,()=>{dropFrom(D.rooms.find(r=>r.id==i),k);room=null;save()})};
+A.dropLevel=i=>{const k=nv.sec;if(!k)return fullDel(i);const st=D.sites.find(x=>x.id==(nv.site||D.sites[0].id)),n=levels(st.id)[i];ask(`Delete Level ${n} from ${SEC[k]} only?`,()=>{D.rooms.filter(r=>r.siteId==st.id&&r.level==n&&has(r,k)).forEach(r=>dropFrom(r,k));st.off=st.off||{};st.off[k]=[...new Set([...(st.off[k]||[]),n])];save()})};
+A.addLevel=sid=>{const k=nv.sec;askText('Level name or number','',n=>{const st=D.sites.find(x=>x.id==sid);st.off=st.off||{};const fresh=!(st.levels||[]).includes(n)&&!D.rooms.some(r=>r.siteId==sid&&r.level==n);st.levels=[...new Set([...(st.levels||[]),n])];
+for(const c of ALL){let o=(st.off[c]||[]).filter(x=>x!=n);if(k&&fresh&&c!=k)o.push(n);else if(k&&c!=k&&(st.off[c]||[]).includes(n))o.push(n);st.off[c]=o}})};
+A.addRoom=sid=>{const k=nv.sec;form('Add room','rooms',{level:nv.level},o=>{const level=String(o.level).trim()||'1',no=String(o.no).trim(),old=D.rooms.find(r=>r.siteId==sid&&r.level==level&&r.no==no);
+if(old&&(!k||D.rooms.some(r=>r.siteId==sid&&r.level==level&&r.no==no&&has(r,k))))return setTimeout(()=>alertBox('That room already exists.'),50);
+if(old){if(!k||has(old,k))return setTimeout(()=>alertBox('That room already exists.'),50);old.secs=[...old.secs,k];if(k!='def')old.tasks[k]=TASKS.map(n=>({n,done:false}))}
+else D.rooms.push({...newRoom(sid,no),level,secs:k?[k]:[...ALL]})})};
+
+// renaming inside a sector gives that sector its own copy of the room
+function split(r,k){if((r.secs||ALL).length<2)return r;const n=JSON.parse(JSON.stringify(r));n.id=id();n.secs=[k];
+for(const c of['inst','vp'])if(c!=k){n.tasks[c]=[];n[c]={status:'Pending',pct:0}}
+if(k!='inst')n.stages={};if(k!='def')n.own={batchTotal:0,batchDone:0};
+r.secs=(r.secs||ALL).filter(c=>c!=k);if(k=='def'){r.own={batchTotal:0,batchDone:0};D.defects.forEach(d=>{if(d.roomId==r.id)d.roomId=n.id})}else{r.tasks[k]=[];r[k]={status:'Pending',pct:0}}if(k=='inst')r.stages={};
+D.photos.forEach(p=>{if(p.ref==r.id&&(p.sec==k||p.sec.startsWith('t-'+k+'-')||(k=='inst'&&/^s\d/.test(p.sec))))p.ref=n.id});D.rooms.push(n);return n}
+const taken=(sid,level,no,k,skip)=>D.rooms.some(r=>r.id!=skip&&r.siteId==sid&&r.level==level&&r.no==no&&has(r,k));
+const editAny=A.edit,levelAny=A.editLevel;
+A.edit=v=>{const [t,i]=v.split(':'),k=nv.sec;if(t!='rooms'||!k)return editAny(v);const r=D.rooms.find(x=>x.id==i);
+form('Edit room','rooms',{level:r.level,no:r.no},o=>{const level=String(o.level).trim()||r.level,no=String(o.no).trim()||r.no;if(level==r.level&&no==r.no)return;if(taken(r.siteId,level,no,k,r.id))return setTimeout(()=>alertBox('That room already exists.'),50);
+const n=split(D.rooms.find(x=>x.id==i),k);n.level=level;n.no=no;n.upd=Date.now();room=n.id;nv.level=level})};
+A.editLevel=i=>{const k=nv.sec;if(!k)return levelAny(i);const sid=nv.site||D.sites[0].id,old=levels(sid)[i];
+askText('Level name or number',old,n=>{if(n==old)return;const list=D.rooms.filter(r=>r.siteId==sid&&r.level==old&&has(r,k));if(list.some(r=>taken(sid,n,r.no,k)))return setTimeout(()=>alertBox('That level already has a room with the same number.'),50);
+const st=D.sites.find(x=>x.id==sid);st.off=st.off||{};const fresh=!levelsAll(sid).includes(n)&&!(st.levels||[]).includes(n)&&!D.rooms.some(r=>r.siteId==sid&&r.level==n);list.forEach(r=>split(r,k).level=n);
+st.levels=[...new Set([...(st.levels||[]),n])];for(const c of ALL){let off=st.off[c]||[];if(c==k)off=[...off.filter(x=>x!=n),old];else if(fresh)off=[...off,n];st.off[c]=[...new Set(off)]}})};
+// remove a login ID completely from the app
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rm]');if(!b)return;const u=users.find(x=>x.uid==b.dataset.rm);ask(`Remove ${u.name}? This ID will no longer be able to log in.`,()=>{const c=fdb.collection('users');[u,...(u.role=='sub'?users.filter(t=>t.owner==u.uid&&t.uid!=u.uid):[])].reverse().forEach(t=>c.doc(t.uid).delete().catch(x=>alertBox('Could not remove: '+x.code)))})});
 // real PDF file that can be shared to WhatsApp
 const loadJs=u=>new Promise((ok,no)=>{if(document.querySelector(`script[src="${u}"]`))return ok();const e=document.createElement('script');e.src=u;e.crossOrigin='anonymous';e.onload=ok;e.onerror=()=>{e.remove();no(new Error('No internet'))};document.head.append(e)});
 triggerPrintOrFallback=async function(html,title='Report'){
