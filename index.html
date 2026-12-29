@@ -84,7 +84,7 @@ body{padding-bottom:180px}#bk{bottom:calc(180px + env(safe-area-inset-bottom))}@
 header{flex-wrap:wrap}
 </style></head><body>
 <div id="authGate" style="display:flex">
-  <form class="auth-card" id="authForm"><h2>Superior Stone · Site Manager</h2><p><b>Version 23 · Online</b></p><label>Login as<select id="authRole"><option value="main">Main Admin</option><option value="sub">Sub-Admin</option><option value="supervisor">Supervisor</option><option value="worker">Worker</option></select></label><label>User name<input id="authUser" required autocapitalize="none" autocomplete="username"></label><label>Password<input id="authPass" type="password" required autocomplete="current-password"></label><div class="auth-err" id="authErr"></div><button class="p" style="width:100%">Login</button></form>
+  <form class="auth-card" id="authForm"><h2>Superior Stone · Site Manager</h2><p><b>Version 24 · Online</b></p><label>Login as<select id="authRole"><option value="main">Main Admin</option><option value="sub">Sub-Admin</option><option value="supervisor">Supervisor</option><option value="worker">Worker</option></select></label><label>User name<input id="authUser" required autocapitalize="none" autocomplete="username"></label><label>Password<input id="authPass" type="password" required autocomplete="current-password"></label><div class="auth-err" id="authErr"></div><button class="p" style="width:100%">Login</button></form>
 </div>
 <header></header><nav></nav><button type="button" id="backMain" hidden>⬅ Main Admin</button><main></main><dialog></dialog><button id="bk" data-a="back" hidden>← Back</button><footer></footer><div id="rep"></div>
 <input type="file" id="rf" accept=".json" hidden>
@@ -125,7 +125,7 @@ const rstate=(r,k)=>{const x=stat([r],k);return x.total&&x.done==x.total?'done':
 const fill=(label,x,a,v)=>`<button class="${x.total?'fill':''} wide" style="--p:${x.pct}%" data-a="${a}" data-v="${v}"><b>${label}</b><span>${x.total?x.pct+'%':'–'} ›</span></button>`;
 
 function buildNotebookRows(site, sec){
-  const rs=D.rooms.filter(r=>r.siteId==site.id);
+  const rs=D.rooms.filter(r=>r.siteId==site.id&&has(r,sec));
   const rows=[];
   const sortedRooms=[...rs].sort((a,b)=>String(a.level||'1').localeCompare(String(b.level||'1'),undefined,{numeric:true})||String(a.no||'').localeCompare(String(b.no||''),undefined,{numeric:true}));
   for(const r of sortedRooms){
@@ -448,6 +448,7 @@ function reportAll(q){
       const O=R.map(own),n=k=>O.reduce((a,o)=>a+o[k],0);
       h+=`<p>Overall ${avg(R.map(rpct))}%. Defects: ${n('total')} total, ${n('done')} completed, ${n('left')} remaining.</p>`;
       for(const r of R){
+        const only={Installation:'inst','VP Unit':'vp','Owner Defects':'def'}[c];if(only&&!has(r,only))continue;
         h+=`<h3>Level ${esc(r.level||'1')} · Room ${esc(r.no)}</h3>`;
         const secs=all?['inst','vp','def']:[{Installation:'inst','VP Unit':'vp','Owner Defects':'def'}[c]||['inst','vp','def']].flat();
         for(const k of secs){if(!has(r,k))continue;
